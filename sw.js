@@ -1,6 +1,23 @@
-// Kaishu Notas — service worker: red primero (para ver siempre la última versión), caché si no hay conexión.
-const CACHE = 'kaishu-v5';
-const ASSETS = ['./', './index.html', './manifest.json', './icons/icon-192.png', './icons/icon-512.png'];
+// Kaishu — service worker: funciona sin conexión y recibe las notificaciones push.
+importScripts('./firebase-config.js');
+
+const CFG = self.KAISHU_CONFIG || {};
+if (CFG.firebase && CFG.firebase.apiKey && CFG.vapidKey) {
+  try {
+    importScripts(
+      'https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js',
+      'https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js'
+    );
+    firebase.initializeApp(CFG.firebase);
+    // Los avisos llegan con título y texto, y Firebase los muestra solo aunque la app esté cerrada.
+    firebase.messaging();
+  } catch (e) {
+    console.warn('No se pudo iniciar Firebase Messaging', e);
+  }
+}
+
+const CACHE = 'kaishu2-v1';
+const ASSETS = ['./', './index.html', './styles.css', './app.js', './firebase-config.js', './manifest.json', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)));
@@ -12,8 +29,10 @@ self.addEventListener('activate', (e) => {
   self.clients.claim();
 });
 
+// Red primero (para ver siempre la última versión), caché si no hay conexión. Solo archivos propios.
 self.addEventListener('fetch', (e) => {
-  if (e.request.method !== 'GET') return;
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
   e.respondWith(
     fetch(e.request)
       .then((r) => {
@@ -22,5 +41,16 @@ self.addEventListener('fetch', (e) => {
         return r;
       })
       .catch(() => caches.match(e.request).then((r) => r || caches.match('./index.html')))
+  );
+});
+
+// Al tocar una notificación, abre (o trae al frente) la app.
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      for (const c of list) if ('focus' in c) return c.focus();
+      return self.clients.openWindow('./');
+    })
   );
 });

@@ -1,14 +1,13 @@
 {
-  "name": "Kaishu Notas",
+  "name": "Kaishu",
   "short_name": "Kaishu",
-  "description": "Pendientes del día, simple y sin login.",
+  "description": "Notas, proyectos y correo en un solo panel.",
   "lang": "es-AR",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait",
-  "background_color": "#121311",
-  "theme_color": "#121311",
+  "background_color": "#040A12",
+  "theme_color": "#040A12",
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
