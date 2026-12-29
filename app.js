@@ -276,6 +276,10 @@ function draw() {
     nl.append(g);
   };
   group('g-over', 'Vencidas', over, 'over');
+  if (over.length && !sessionStorage.getItem('kaishu2.zapOver')) {
+    try { sessionStorage.setItem('kaishu2.zapOver', '1'); } catch (e) {}
+    setTimeout(shortCircuit, 1600);
+  }
   group('g-old', 'Arrastradas', old, 'old');
   group('g-new', old.length || over.length ? 'Nuevas' : 'Para hoy', fresh, 'new');
   if (!pending.length) {
@@ -360,6 +364,7 @@ function toggle(id, btn) {
   if (!it) return;
   if (!it.doneOn && btn && !calm()) {
     btn.classList.add('burst');
+    blink(2);
     btn.closest('.row')?.classList.add('flash');
     setTimeout(() => toggle(id), 380);
     return;
@@ -528,7 +533,7 @@ $('edDelete').addEventListener('click', () => {
     { title: '¿Eliminar “' + it.text + '”?', txt: it.kind === 'nota' ? 'Vas a borrar esta nota.' : 'Vas a borrar este proyecto y su descripción.', no: 'Cancelar', yes: 'Sí, eliminar' },
     { title: '¿Seguro?', txt: 'No se puede deshacer.', no: 'No', yes: 'Sí, seguro' },
     { title: 'Última: ¿segurísimo?', txt: 'Se borra para siempre, en todos tus dispositivos.', no: 'Mejor no', yes: 'Eliminar' }
-  ], () => { removeItem(it.id); toast('Eliminado'); });
+  ], () => { removeItem(it.id); shortCircuit(); toast('Eliminado'); });
 });
 
 /* ---------- Confirmación por pasos ---------- */
@@ -875,6 +880,7 @@ function applyMode(animate) {
   $('proyText').placeholder = mkc ? 'Anotar un proyecto laboral…' : 'Anotar una idea de proyecto…';
   if (animate) {
     core.classList.remove('kick'); void core.offsetWidth; core.classList.add('kick');
+    blink(1);
     if (!calm()) {
       const sw = document.createElement('div');
       sw.className = 'sweep';
@@ -897,6 +903,106 @@ $('nameInput').addEventListener('change', () => {
   if (backend) backend.saveMeta({ name: v });
   render();
 });
+
+/* ---------- Ojo robot ---------- */
+const eye = { el: $('eye'), iris: $('iris'), t: 0 };
+function blink(times) {
+  if (calm()) return;
+  let n = times || 1;
+  const once = () => {
+    eye.el.classList.add('blink');
+    setTimeout(() => { eye.el.classList.remove('blink'); if (--n > 0) setTimeout(once, 130); }, 120);
+  };
+  once();
+}
+function scheduleBlink() {
+  clearTimeout(eye.t);
+  eye.t = setTimeout(() => { blink(Math.random() < 0.22 ? 2 : 1); scheduleBlink(); }, 2600 + Math.random() * 4200);
+}
+function look(dx, dy) { eye.iris.style.transform = 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)'; }
+let lastMove = 0;
+window.addEventListener('pointermove', (e) => {
+  if (calm() || e.pointerType === 'touch') return;
+  lastMove = Date.now();
+  const r = eye.el.getBoundingClientRect();
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  const ax = e.clientX - cx, ay = e.clientY - cy, d = Math.hypot(ax, ay) || 1;
+  const k = Math.min(1, d / 400);
+  look((ax / d) * 24 * k, (ay / d) * 9 * k);
+}, { passive: true });
+setInterval(() => {
+  if (calm() || Date.now() - lastMove < 4000) return;
+  // Sin mouse (o en el celu) mira de reojo cada tanto
+  const r = Math.random();
+  look(r < 0.33 ? -20 : r < 0.66 ? 20 : 0, (Math.random() - 0.5) * 8);
+}, 3500);
+scheduleBlink();
+
+/* Cortocircuito: rayos, chispas e interferencia */
+const SVGNS = 'http://www.w3.org/2000/svg';
+const mk = (tag, attrs) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+function boltPath(x, y, ang, len) {
+  const segs = 7 + Math.floor(Math.random() * 4);
+  let d = 'M' + x.toFixed(1) + ' ' + y.toFixed(1);
+  const pts = [];
+  for (let i = 1; i <= segs; i++) {
+    const t = i / segs, j = (Math.random() - 0.5) * 16;
+    const px = x + Math.cos(ang) * len * t - Math.sin(ang) * j;
+    const py = y + Math.sin(ang) * len * t + Math.cos(ang) * j;
+    pts.push([px, py]);
+    d += ' L' + px.toFixed(1) + ' ' + py.toFixed(1);
+  }
+  return { d, pts };
+}
+function zapFrame(g) {
+  g.replaceChildren();
+  const n = 1 + Math.floor(Math.random() * 3);
+  for (let k = 0; k < n; k++) {
+    const ang = (Math.random() * 2 - 1) * Math.PI;
+    const b = boltPath(160 + (Math.random() - 0.5) * 10, 90 + (Math.random() - 0.5) * 6, ang, 70 + Math.random() * 60);
+    g.append(mk('path', { class: 'bolt-glow', d: b.d, filter: 'url(#eyeBlur)' }), mk('path', { class: 'bolt', d: b.d }));
+    // Rama secundaria
+    if (Math.random() < 0.6) {
+      const p = b.pts[2 + Math.floor(Math.random() * (b.pts.length - 3))];
+      const br = boltPath(p[0], p[1], ang + (Math.random() - 0.5) * 1.6, 25 + Math.random() * 30);
+      g.append(mk('path', { class: 'bolt', d: br.d, opacity: '.8' }));
+    }
+    const end = b.pts[b.pts.length - 1];
+    g.append(mk('circle', { class: 'spark', cx: end[0].toFixed(1), cy: end[1].toFixed(1), r: (1.5 + Math.random() * 2).toFixed(1), filter: 'url(#eyeBlur)' }));
+    for (let s = 0; s < 5; s++) {
+      g.append(mk('circle', { class: 'spark', cx: (end[0] + (Math.random() - 0.5) * 18).toFixed(1), cy: (end[1] + (Math.random() - 0.5) * 18).toFixed(1), r: (0.5 + Math.random()).toFixed(1) }));
+    }
+  }
+  // Interferencia: franjas horizontales desplazadas
+  for (let k = 0; k < 2 + Math.floor(Math.random() * 3); k++) {
+    g.append(mk('rect', { class: 'glitch', x: (150 + Math.random() * 120).toFixed(0), y: (40 + Math.random() * 100).toFixed(0), width: (14 + Math.random() * 40).toFixed(0), height: (1 + Math.random() * 2.5).toFixed(1) }));
+  }
+}
+function shortCircuit() {
+  if (calm() || eye.busy) return;
+  eye.busy = true;
+  const g = $('zap');
+  eye.el.classList.remove('shorting'); void eye.el.offsetWidth; eye.el.classList.add('shorting');
+  let n = 0;
+  const step = () => {
+    if (n < 14) {
+      if (Math.random() < 0.75) zapFrame(g); else g.replaceChildren();
+      if (n === 4 || n === 9) blink(1);
+      look((Math.random() - 0.5) * 30, (Math.random() - 0.5) * 12);
+      n++;
+      setTimeout(step, 45 + Math.random() * 55);
+    } else {
+      g.replaceChildren();
+      eye.el.classList.remove('shorting');
+      look(0, 0);
+      eye.busy = false;
+    }
+  };
+  step();
+}
+eye.el.addEventListener('click', shortCircuit);
+// Cada tanto, si la app está a la vista, hace un pequeño cortocircuito solo
+setInterval(() => { if (!document.hidden && Math.random() < 0.5) shortCircuit(); }, 9 * 60000);
 
 async function boot() {
   applyBg();
