@@ -394,3 +394,38 @@ body.mkc .eye.blink .lid-t,body.mkc .eye.blink .lid-b{transform:translateY(0)}
 @keyframes panelOpen{0%{clip-path:inset(0 0 100% 0);opacity:0}1%{opacity:1}100%{clip-path:inset(0 0 -4px 0);opacity:1}}
 @keyframes edgeScan{0%{top:0;opacity:1}85%{opacity:1}100%{top:calc(100% - 2px);opacity:0}}
 @keyframes topIn{from{opacity:0}to{opacity:1}}
+
+/* ===== Contadores de proyectos y mails ===== */
+.cluster{display:flex;flex-direction:column;align-items:center;gap:6px;flex:none}
+.minis{display:flex;gap:6px}
+.mini-g{width:44px;border:0;background:transparent;padding:0;color:var(--cy);display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;transition:color .6s ease}
+.mg-ring{position:relative;width:44px;height:44px;display:block}
+.mg-ring svg{width:100%;height:100%;overflow:visible;display:block}
+.mg-trk{stroke:var(--line);transition:stroke .6s ease}
+.mg-arc{transition:stroke-dashoffset .6s ease;filter:drop-shadow(0 0 3px var(--cy))}
+.mg-ticks{transform-origin:24px 24px;animation:spin 40s linear infinite}
+#gMail .mg-ticks{animation-direction:reverse}
+.mg-num{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-family:var(--display);font-weight:700;font-size:17px;line-height:1;color:var(--ice);text-shadow:0 0 8px rgba(var(--glow),.6)}
+.mg-lbl{font-family:var(--display);font-size:11px;letter-spacing:.05em;color:var(--muted);white-space:nowrap}
+.mini-g.zero .mg-num{color:var(--muted);text-shadow:none}
+.mini-g:hover .mg-num{text-shadow:0 0 14px rgba(var(--glow),.95)}
+.panel.ping{animation:ping .8s ease-out}
+@keyframes ping{0%{box-shadow:0 0 0 1px var(--cy),0 0 30px rgba(var(--glow),.55)}100%{box-shadow:0 0 0 0 transparent}}
+@media (min-width:1000px){
+  .cluster{flex-direction:row;gap:14px}
+  .minis{flex-direction:column;gap:10px}
+  .mini-g{width:auto;flex-direction:row;gap:8px}
+  .mg-ring{width:52px;height:52px}
+  .mg-num{font-size:20px}
+  .mg-lbl{font-size:13px}
+}
+
+/* ===== Seguro contra desbordes en el celu (que nada ensanche la página) ===== */
+html,body{overflow-x:hidden;max-width:100%}
+.status,.status-head>div:first-child{min-width:0}
+.status-head>div:first-child{flex:1}
+.brand{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:999px){
+  .top{align-items:flex-start}
+  .core{width:94px;height:94px}
+}

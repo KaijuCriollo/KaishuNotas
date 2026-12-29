@@ -231,14 +231,15 @@ function chip(text, tone) { return el('span', 'chip' + (tone ? ' ' + tone : ''),
 
 function draw() {
   const t = today(), now = Date.now();
-  const s = new Intl.DateTimeFormat('es-AR', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date()).replace(',', '');
+  const small = !window.matchMedia('(min-width: 1000px)').matches;
+  const s = new Intl.DateTimeFormat('es-AR', small ? { weekday: 'short', day: 'numeric', month: 'short' } : { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date()).replace(',', '').replace(/\./g, '');
   $('date').textContent = s.charAt(0).toUpperCase() + s.slice(1);
 
   const all = [...items.values()];
   const notas = all.filter((i) => i.kind === 'nota' && inArea(i));
   const proys = all.filter((i) => i.kind === 'proyecto' && inArea(i));
   const name = (meta.name || ls.get('kaishu2.name', '') || 'Kaishu').trim();
-  const greet = 'Hola, ' + name;
+  const greet = 'Hola, ' + name.split(/\s+/)[0];
   if (typedGreeting) $('brand').textContent = greet;
   else typeGreeting(greet);
   const pending = notas.filter((i) => !i.doneOn);
@@ -262,7 +263,10 @@ function draw() {
   stat(doneToday.length, tot ? ' de ' + tot + ' hechas hoy' : ' hechas hoy');
   if (over.length) stat(over.length, over.length === 1 ? ' vencida' : ' vencidas', 'bad');
   if (old.length) stat(old.length, old.length === 1 ? ' arrastrada' : ' arrastradas', 'warn');
-  if ((meta.gmail || []).length) stat(mailTotal, ' sin leer');
+  const activos = proys.filter((p) => p.status !== 'hecho');
+  const enMarcha = activos.filter((p) => p.status === 'marcha').length;
+  gauge('gProy', activos.length, activos.length ? enMarcha / activos.length : 0, activos.length === 1 ? 'proyecto' : 'proyectos');
+  gauge('gMail', mailTotal, Math.min(1, mailTotal / 20), mailTotal === 1 ? 'mail' : 'mails');
   const tc = $('tabMailCount');
   tc.hidden = !mailTotal; tc.textContent = mailTotal > 99 ? '99+' : String(mailTotal);
 
@@ -337,6 +341,24 @@ function draw() {
 
   drawMail();
 }
+
+function gauge(id, n, frac, label) {
+  const g = $(id);
+  g.classList.toggle('zero', !n);
+  g.querySelector('.mg-num').textContent = n > 99 ? '99+' : String(n);
+  g.querySelector('.mg-lbl').textContent = label;
+  g.querySelector('.mg-arc').setAttribute('stroke-dashoffset', String(113.1 * (1 - Math.max(0, Math.min(1, frac)))));
+}
+function goPanel(idx, id) {
+  if (window.matchMedia('(min-width: 1000px)').matches) {
+    const p = $(id).querySelector('.panel');
+    p.classList.remove('ping'); void p.offsetWidth; p.classList.add('ping');
+  } else {
+    $('pager').scrollTo({ left: idx * $('pager').clientWidth, behavior: 'smooth' });
+  }
+}
+$('gProy').addEventListener('click', () => goPanel(1, 'p-proy'));
+$('gMail').addEventListener('click', () => goPanel(2, 'p-mail'));
 
 function notaRow(i, kind, t) {
   const li = el('li', 'row' + (kind === 'done' ? ' is-done' : ''));

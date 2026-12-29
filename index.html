@@ -26,6 +26,7 @@
 
 <div class="app">
   <header class="top">
+    <div class="cluster">
     <button class="core" id="coreBtn" type="button" aria-pressed="false" aria-label="Activar el Modo Kaishu Chambeador">
       <svg viewBox="0 0 120 120">
         <g class="spin">
@@ -41,6 +42,33 @@
       </svg>
       <div class="core-num"><strong id="coreNum">0</strong><span id="coreLbl">pendientes</span></div>
     </button>
+      <div class="minis">
+        <button class="mini-g zero" id="gProy" type="button" aria-label="Ver proyectos">
+          <span class="mg-ring">
+            <svg viewBox="0 0 48 48" aria-hidden="true">
+              <g class="mg-ticks"><circle cx="24" cy="24" r="22.5" fill="none" stroke="currentColor" stroke-opacity=".5" stroke-width="2" stroke-dasharray="0.8 2.6"></circle></g>
+              <circle class="mg-trk" cx="24" cy="24" r="18" fill="none" stroke-width="3"></circle>
+              <circle class="mg-arc" cx="24" cy="24" r="18" fill="none" stroke="currentColor" stroke-width="3" transform="rotate(-90 24 24)" stroke-dasharray="113.1" stroke-dashoffset="113.1"></circle>
+              <circle cx="24" cy="24" r="13.5" fill="currentColor" fill-opacity=".07" stroke="currentColor" stroke-opacity=".25"></circle>
+            </svg>
+            <span class="mg-num">0</span>
+          </span>
+          <span class="mg-lbl">proyectos</span>
+        </button>
+        <button class="mini-g zero" id="gMail" type="button" aria-label="Ver correo">
+          <span class="mg-ring">
+            <svg viewBox="0 0 48 48" aria-hidden="true">
+              <g class="mg-ticks"><circle cx="24" cy="24" r="22.5" fill="none" stroke="currentColor" stroke-opacity=".5" stroke-width="2" stroke-dasharray="0.8 2.6"></circle></g>
+              <circle class="mg-trk" cx="24" cy="24" r="18" fill="none" stroke-width="3"></circle>
+              <circle class="mg-arc" cx="24" cy="24" r="18" fill="none" stroke="currentColor" stroke-width="3" transform="rotate(-90 24 24)" stroke-dasharray="113.1" stroke-dashoffset="113.1"></circle>
+              <circle cx="24" cy="24" r="13.5" fill="currentColor" fill-opacity=".07" stroke="currentColor" stroke-opacity=".25"></circle>
+            </svg>
+            <span class="mg-num">0</span>
+          </span>
+          <span class="mg-lbl">mails</span>
+        </button>
+      </div>
+    </div>
 
     <div class="status">
       <div class="status-head">
