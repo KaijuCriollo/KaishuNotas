@@ -446,6 +446,19 @@ function nextOccurrence(it) {
   return { due: hasDue ? next : null, start: start < today() ? today() : start, repDay, leadDays };
 }
 
+function descendants(id) {
+  const out = [], seen = new Set([id]), queue = [id];
+  while (queue.length) {
+    const cur = queue.shift();
+    const node = items.get(cur);
+    for (const x of items.values()) {
+      if (seen.has(x.id)) continue;
+      if (x.spawnedFrom === cur || (node && node.spawnedId === x.id)) { seen.add(x.id); out.push(x); queue.push(x.id); }
+    }
+  }
+  return out;
+}
+
 function toggle(id, btn) {
   const it = items.get(id);
   if (!it) return;
@@ -457,19 +470,20 @@ function toggle(id, btn) {
     return;
   }
   if (it.doneOn) {
-    // Al desmarcar, se borra la próxima repetición si todavía no se usó
-    const sp = it.spawnedId && items.get(it.spawnedId);
-    if (sp && !sp.doneOn) removeItem(sp.id);
+    // Al desmarcar se deshace toda la cadena: se borran las repeticiones que salieron de esta tarea
+    descendants(id).forEach((x) => removeItem(x.id));
     saveItem(id, { doneOn: null, doneAt: null, spawnedId: null });
   } else {
-    let spawnedId = null;
-    if (it.repeat) {
+    // Una tarea nunca genera dos "próximas": si ya hay una pendiente, se reutiliza
+    const prev = descendants(id).find((x) => !x.doneOn);
+    let spawnedId = prev ? prev.id : null;
+    if (it.repeat && !prev) {
       const nx = nextOccurrence(it);
       spawnedId = addItem({ kind: 'nota', area: it.area || 'personal', text: it.text, link: it.link || '', due: nx.due, remind: nx.due ? (it.remind ?? '') : '',
         repeat: it.repeat, repDay: nx.repDay, leadDays: nx.leadDays, start: nx.start, created: nx.start, spawnedFrom: id });
     }
     saveItem(id, { doneOn: today(), doneAt: Date.now(), spawnedId });
-    if (spawnedId) toast('Vuelve ' + dayFmt.format(new Date(items.get(spawnedId).start + 'T12:00')).replace(/\./g, ''));
+    if (spawnedId && !prev) toast('Vuelve ' + dayFmt.format(new Date(items.get(spawnedId).start + 'T12:00')).replace(/\./g, ''));
     if (navigator.vibrate) navigator.vibrate(12);
   }
 }
