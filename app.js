@@ -218,8 +218,13 @@ function migrateLegacy() {
 }
 
 /* ---------- Render ---------- */
-let raf = 0;
-function render() { cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); }
+let raf = 0, holdUntil = 0, holdT = 0;
+function render() {
+  // Durante la escritura de apertura no se redibuja (se aplica al terminar)
+  const wait = holdUntil - Date.now();
+  if (wait > 0) { clearTimeout(holdT); holdT = setTimeout(render, wait + 30); return; }
+  cancelAnimationFrame(raf); raf = requestAnimationFrame(draw);
+}
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 function chip(text, tone) { return el('span', 'chip' + (tone ? ' ' + tone : ''), text); }
@@ -1004,16 +1009,56 @@ eye.el.addEventListener('click', shortCircuit);
 // Cada tanto, si la app está a la vista, hace un pequeño cortocircuito solo
 setInterval(() => { if (!document.hidden && Math.random() < 0.5) shortCircuit(); }, 9 * 60000);
 
+/* Texto que se escribe al abrir cada panel (PC) */
+const GLYPHS = '#%&*+=<>/\\|01';
+function typeIn(el, speed, delay) {
+  const full = el.textContent;
+  if (!full || el.dataset.typing) return;
+  el.dataset.typing = '1';
+  el.textContent = '';
+  setTimeout(() => {
+    let i = 0;
+    const step = () => {
+      if (!el.isConnected) return;
+      i++;
+      el.textContent = full.slice(0, i) + (i < full.length ? GLYPHS[Math.floor(Math.random() * GLYPHS.length)] : '');
+      if (i < full.length) setTimeout(step, speed);
+      else delete el.dataset.typing;
+    };
+    step();
+  }, delay);
+}
+function typePanel(id) {
+  const p = $(id);
+  if (!p) return;
+  const h = p.querySelector('.page-head h2');
+  if (h) typeIn(h, 45, 0);
+  const sel = '.row-text, .proj h3, .proj p, .mail-info .email, .senders .sn, .empty strong';
+  [...p.querySelectorAll(sel)].slice(0, 14).forEach((el, k) => typeIn(el, 11, 180 + k * 70));
+}
+let seqDone = false;
+function bootSequence() {
+  if (seqDone) return;
+  seqDone = true;
+  if (calm() || !window.matchMedia('(min-width: 1000px)').matches) return;
+  draw();
+  const now = performance.now();
+  holdUntil = Date.now() + Math.max(0, 1970 - now) + 1500;
+  [['p-notas', 450], ['p-proy', 1150], ['p-mail', 1850]].forEach(([id, t]) => setTimeout(() => typePanel(id), Math.max(0, t + 120 - now)));
+}
+
 async function boot() {
   applyBg();
   applyMode(false);
+  setTimeout(() => { if (backend && backend.mode === 'local') bootSequence(); }, 0);
+  setTimeout(() => { seqDone = true; }, 2500);
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     navigator.serviceWorker.register('sw.js').catch((e) => console.warn('sw', e));
   }
   try { backend = HAS_FB ? await CloudBackend() : LocalBackend(); }
   catch (e) { console.error(e); toast('No se pudo conectar con Firebase, uso modo local'); backend = LocalBackend(); }
   backend.start(
-    (list) => { items = new Map(list.map((i) => [i.id, i])); render(); },
+    (list) => { items = new Map(list.map((i) => [i.id, i])); if (!seqDone && list.length) bootSequence(); else render(); },
     (m) => { meta = m || {}; if (meta.name) ls.set('kaishu2.name', meta.name); render(); }
   );
   if (backend.mode === 'local') { migrateLegacy(); drawPushState(); }
