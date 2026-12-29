@@ -52,6 +52,12 @@ function ago(ms) {
 }
 
 const REMIND = [['', 'Sin aviso'], ['0', 'Al vencer'], ['15', '15 min antes'], ['60', '1 hora antes'], ['1440', '1 día antes']];
+const REPEAT = [['', 'No se repite'], ['d1', 'Todos los días'], ['w1', 'Cada semana'], ['w2', 'Cada 2 semanas'], ['m1', 'Cada mes'], ['y1', 'Cada año']];
+const repeatName = (c) => (REPEAT.find((x) => x[0] === c) || ['', ''])[1].toLowerCase();
+const LINK_SVG = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"></path><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"></path></svg>';
+const okLink = (u) => typeof u === 'string' && /^https?:\/\//i.test(u);
+function normLink(v) { v = (v || '').trim(); if (!v) return ''; return /^https?:\/\//i.test(v) ? v : 'https://' + v; }
+const effCreated = (i) => (i.start && i.start > i.created ? i.start : i.created);
 const STATUS = [['idea', 'Idea'], ['marcha', 'En marcha'], ['pausa', 'En pausa'], ['hecho', 'Hecho']];
 const statusName = (s) => (STATUS.find((x) => x[0] === s) || STATUS[0])[1];
 
@@ -242,11 +248,13 @@ function draw() {
   const greet = 'Hola, ' + name.split(/\s+/)[0];
   if (typedGreeting) $('brand').textContent = greet;
   else typeGreeting(greet);
-  const pending = notas.filter((i) => !i.doneOn);
+  const pendingAll = notas.filter((i) => !i.doneOn);
+  const sched = pendingAll.filter((i) => i.start && i.start > t).sort((a, b) => a.start.localeCompare(b.start));
+  const pending = pendingAll.filter((i) => !(i.start && i.start > t));
   const over = pending.filter((i) => i.due && i.due < now).sort((a, b) => a.due - b.due);
   const rest = pending.filter((i) => !(i.due && i.due < now));
-  const old = rest.filter((i) => i.created < t).sort((a, b) => (a.due || 9e15) - (b.due || 9e15) || a.created.localeCompare(b.created));
-  const fresh = rest.filter((i) => i.created >= t).sort((a, b) => (a.due || 9e15) - (b.due || 9e15) || a.createdAt - b.createdAt);
+  const old = rest.filter((i) => effCreated(i) < t).sort((a, b) => (a.due || 9e15) - (b.due || 9e15) || effCreated(a).localeCompare(effCreated(b)));
+  const fresh = rest.filter((i) => effCreated(i) >= t).sort((a, b) => (a.due || 9e15) - (b.due || 9e15) || a.createdAt - b.createdAt);
   const doneToday = notas.filter((i) => i.doneOn === t).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
   const mailTotal = (meta.gmail || []).reduce((n, g) => n + (Number(g.unread) || 0), 0);
 
@@ -284,6 +292,7 @@ function draw() {
     g.append(h, ul);
     nl.append(g);
   };
+  drawAgenda(nl);
   group('g-over', 'Vencidas', over, 'over');
   if (over.length && !sessionStorage.getItem('kaishu2.zapOver')) {
     try { sessionStorage.setItem('kaishu2.zapOver', '1'); } catch (e) {}
@@ -298,6 +307,17 @@ function draw() {
     nl.append(e);
   }
   group('g-done', 'Hechas hoy', doneToday, 'done');
+  if (sched.length) {
+    const d = el('details', 'group g-sched');
+    d.open = ls.get('kaishu2.schedOpen', '0') === '1';
+    d.addEventListener('toggle', () => ls.set('kaishu2.schedOpen', d.open ? '1' : '0'));
+    const sm = el('summary', 'group-head');
+    sm.append(document.createTextNode('Programadas '), el('span', 'n', String(sched.length)));
+    const ul = el('ul', 'list');
+    sched.forEach((i) => ul.append(notaRow(i, 'sched', t)));
+    d.append(sm, ul);
+    nl.append(d);
+  }
 
   // Proyectos
   const f = ls.get('kaishu2.filter', 'activos');
@@ -326,6 +346,7 @@ function draw() {
     const cms = p.comments || [];
     sub.append(chip(statusName(p.status), p.status === 'marcha' ? 'cy' : p.status === 'pausa' ? 'amber' : ''));
     if (cms.length) sub.append(chip(cms.length + (cms.length === 1 ? ' comentario' : ' comentarios'), ''));
+    if (okLink(p.link)) sub.append(chip('enlace', ''));
     sub.append(el('span', null, 'anotado ' + ago(p.createdAt)));
     b.append(sub);
     if (cms.length) b.append(el('p', 'last', cms[cms.length - 1].t));
@@ -376,14 +397,53 @@ function notaRow(i, kind, t) {
     sub.append(chip(dueLabel(i.due), i.due < Date.now() ? 'red' : soon ? 'amber' : 'cy'));
   }
   if (kind === 'old') {
-    const d = daysBetween(i.created, t);
+    const d = daysBetween(effCreated(i), t);
     sub.append(chip(d === 1 ? 'desde ayer' : 'hace ' + d + ' días', 'amber'));
   }
+  if (kind === 'sched') sub.append(chip('aparece ' + dayFmt.format(new Date(i.start + 'T12:00')).replace(/\./g, ''), 'cy'));
+  if (i.repeat && kind !== 'done') sub.append(chip('↻ ' + repeatName(i.repeat), ''));
   if (i.remind !== '' && i.remind != null && i.due && kind !== 'done') sub.append(chip('aviso', ''));
+  if (i.calEventId && kind !== 'done') sub.append(chip('en agenda', 'cy'));
   if (sub.childNodes.length) main.append(sub);
   main.addEventListener('click', () => openEditor(i.id));
   li.append(tick, main);
+  if (okLink(i.link)) {
+    const a = el('a', 'row-link');
+    a.href = i.link; a.target = '_blank'; a.rel = 'noopener';
+    a.setAttribute('aria-label', 'Abrir el enlace de: ' + i.text);
+    a.innerHTML = LINK_SVG;
+    li.append(a);
+  }
   return li;
+}
+
+function addPeriod(ms, code, repDay) {
+  const d = new Date(ms);
+  if (code === 'd1') d.setDate(d.getDate() + 1);
+  else if (code === 'w1') d.setDate(d.getDate() + 7);
+  else if (code === 'w2') d.setDate(d.getDate() + 14);
+  else if (code === 'm1' || code === 'y1') {
+    d.setDate(1);
+    if (code === 'm1') d.setMonth(d.getMonth() + 1); else d.setFullYear(d.getFullYear() + 1);
+    const dim = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    d.setDate(Math.min(repDay, dim));
+  }
+  return d.getTime();
+}
+const PERIOD_DAYS = { d1: 1, w1: 7, w2: 14, m1: 28, y1: 365 };
+function nextOccurrence(it) {
+  const hasDue = !!it.due;
+  const base = hasDue ? it.due : new Date(effCreated(it) + 'T09:00').getTime();
+  const repDay = it.repDay || new Date(base).getDate();
+  // Cuántos días antes del vencimiento aparece (se copia de la nota original)
+  const lead = it.leadDays ?? (hasDue ? Math.max(0, daysBetween(effCreated(it), ymd(new Date(it.due)))) : 0);
+  const leadDays = Math.min(lead, Math.max(0, (PERIOD_DAYS[it.repeat] || 1) - 1), 60);
+  const tomorrow = new Date(); tomorrow.setHours(0, 0, 0, 0); tomorrow.setDate(tomorrow.getDate() + 1);
+  let next = addPeriod(base, it.repeat, repDay);
+  let guard = 0;
+  while ((hasDue ? next <= Date.now() : next < tomorrow.getTime()) && guard++ < 1000) next = addPeriod(next, it.repeat, repDay);
+  const start = ymd(new Date(next - leadDays * 86400000));
+  return { due: hasDue ? next : null, start: start < today() ? today() : start, repDay, leadDays };
 }
 
 function toggle(id, btn) {
@@ -396,8 +456,22 @@ function toggle(id, btn) {
     setTimeout(() => toggle(id), 380);
     return;
   }
-  if (it.doneOn) saveItem(id, { doneOn: null, doneAt: null });
-  else { saveItem(id, { doneOn: today(), doneAt: Date.now() }); if (navigator.vibrate) navigator.vibrate(12); }
+  if (it.doneOn) {
+    // Al desmarcar, se borra la próxima repetición si todavía no se usó
+    const sp = it.spawnedId && items.get(it.spawnedId);
+    if (sp && !sp.doneOn) removeItem(sp.id);
+    saveItem(id, { doneOn: null, doneAt: null, spawnedId: null });
+  } else {
+    let spawnedId = null;
+    if (it.repeat) {
+      const nx = nextOccurrence(it);
+      spawnedId = addItem({ kind: 'nota', area: it.area || 'personal', text: it.text, link: it.link || '', due: nx.due, remind: nx.due ? (it.remind ?? '') : '',
+        repeat: it.repeat, repDay: nx.repDay, leadDays: nx.leadDays, start: nx.start, created: nx.start, spawnedFrom: id });
+    }
+    saveItem(id, { doneOn: today(), doneAt: Date.now(), spawnedId });
+    if (spawnedId) toast('Vuelve ' + dayFmt.format(new Date(items.get(spawnedId).start + 'T12:00')).replace(/\./g, ''));
+    if (navigator.vibrate) navigator.vibrate(12);
+  }
 }
 
 /* ---------- Altas ---------- */
@@ -406,6 +480,11 @@ function fillRemind(sel, val) {
   sel.value = val;
 }
 fillRemind($('notaRemind'), '0');
+function fillRepeat(sel, val) {
+  sel.replaceChildren(...REPEAT.map(([v, n]) => { const o = el('option', null, n); o.value = v; return o; }));
+  sel.value = val;
+}
+fillRepeat($('notaRepeat'), '');
 $('dueToggle').addEventListener('click', () => {
   const open = !$('dueRow').classList.contains('open');
   $('dueRow').classList.toggle('open', open);
@@ -421,9 +500,10 @@ $('notaForm').addEventListener('submit', (e) => {
   if (!text) return;
   const open = $('dueRow').classList.contains('open');
   const due = open ? fromLocalInput($('notaDue').value) : null;
-  addItem({ kind: 'nota', area: curArea(), text, due, remind: due ? $('notaRemind').value : '' });
+  const repeat = open ? $('notaRepeat').value : '';
+  addItem({ kind: 'nota', area: curArea(), text, due, remind: due ? $('notaRemind').value : '', repeat });
   $('notaText').value = '';
-  if (open) { $('dueRow').classList.remove('open'); $('dueToggle').setAttribute('aria-pressed', 'false'); $('notaDue').value = ''; }
+  if (open) { $('dueRow').classList.remove('open'); $('dueToggle').setAttribute('aria-pressed', 'false'); $('notaDue').value = ''; $('notaRepeat').value = ''; }
   $('notaText').focus();
 });
 $('proyForm').addEventListener('submit', (e) => {
@@ -442,15 +522,19 @@ const ed = $('editor');
 let edId = null, edStatus = 'idea', edArea = 'personal';
 function calUrl(text, due) {
   const f = (ms) => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-  const p = new URLSearchParams({ action: 'TEMPLATE', text, dates: f(due) + '/' + f(due + 30 * 60000), details: 'Recordatorio de Kaishu' });
+  const p = new URLSearchParams({ action: 'TEMPLATE', text, dates: f(due) + '/' + f(due + 30 * 60000), details: 'Desde KNotas' });
   return 'https://calendar.google.com/calendar/render?' + p.toString();
 }
 function updateCal() {
   const due = fromLocalInput($('edDue').value);
-  const a = $('edCal');
-  const isNota = items.get(edId)?.kind === 'nota';
-  a.parentElement.hidden = !isNota || !due;
-  if (isNota && due) a.href = calUrl($('edText').value.trim() || 'Pendiente', due);
+  const it = items.get(edId);
+  const isNota = it?.kind === 'nota';
+  const b = $('edCal');
+  b.parentElement.hidden = !isNota || !due;
+  b.textContent = it?.calEventId ? 'Agendado ✓ · Ver en Calendar' : calConnected() ? 'Agendar en mi Calendar' : 'Agendar en Calendar';
+  const lk = normLink($('edLink').value);
+  $('edLinkOpen').hidden = !okLink(lk);
+  if (okLink(lk)) $('edLinkOpen').href = lk;
   const r = $('edRemind').value;
   let hint = '';
   if (due && r !== '') {
@@ -517,6 +601,7 @@ function openEditor(id) {
   $('edProy').hidden = nota;
   $('edCommentsBox').hidden = nota;
   edArea = it.area || 'personal';
+  $('edLink').value = it.link || '';
   drawArea();
   if (!nota) drawComments();
   $('edTitle').textContent = nota ? 'Editar nota' : 'Editar proyecto';
@@ -524,6 +609,8 @@ function openEditor(id) {
     $('edText').value = it.text;
     $('edDue').value = it.due ? toLocalInput(it.due) : '';
     fillRemind($('edRemind'), it.remind ?? '');
+    $('edRepeat').value = it.repeat || '';
+    $('edStart').value = it.start || '';
   } else {
     $('edName').value = it.text;
     $('edBody').value = it.body || '';
@@ -533,7 +620,17 @@ function openEditor(id) {
   updateCal();
   ed.showModal();
 }
-['edDue', 'edRemind', 'edText'].forEach((k) => $(k).addEventListener('input', updateCal));
+['edDue', 'edRemind', 'edText', 'edLink'].forEach((k) => $(k).addEventListener('input', updateCal));
+fillRepeat($('edRepeat'), '');
+$('edCal').addEventListener('click', () => {
+  const it = items.get(edId);
+  const due = fromLocalInput($('edDue').value);
+  if (!it || !due) return;
+  const text = $('edText').value.trim() || it.text;
+  if (it.calEventId && okLink(it.calLink)) { window.open(it.calLink, '_blank', 'noopener'); return; }
+  if (calConnected()) calCreate(it.id, text, due);
+  else window.open(calUrl(text, due), '_blank', 'noopener');
+});
 $('edCancel').addEventListener('click', () => ed.close());
 ed.addEventListener('click', (e) => { if (e.target === ed) ed.close(); });
 $('edSave').addEventListener('click', () => {
@@ -543,11 +640,11 @@ $('edSave').addEventListener('click', () => {
     const text = $('edText').value.trim();
     if (!text) return toast('La nota no puede quedar vacía');
     const due = fromLocalInput($('edDue').value);
-    saveItem(edId, { text, due, remind: due ? $('edRemind').value : '', area: edArea });
+    saveItem(edId, { text, due, remind: due ? $('edRemind').value : '', area: edArea, repeat: $('edRepeat').value, start: $('edStart').value || null, link: normLink($('edLink').value) });
   } else {
     const text = $('edName').value.trim();
     if (!text) return toast('El proyecto necesita un nombre');
-    saveItem(edId, { text, body: $('edBody').value.trim(), status: edStatus, area: edArea });
+    saveItem(edId, { text, body: $('edBody').value.trim(), status: edStatus, area: edArea, link: normLink($('edLink').value) });
   }
   ed.close();
   toast(edArea !== curArea() ? (edArea === 'laboral' ? 'Guardado y movido al Modo Kaishu Chambeador' : 'Guardado y movido a lo personal') : 'Guardado');
@@ -850,7 +947,7 @@ async function useImage(file) {
   finally { URL.revokeObjectURL(url); }
 }
 const stg = $('settings');
-$('openSettings').addEventListener('click', () => { applyBg(); drawPushState(); $('nameInput').value = meta.name || ls.get('kaishu2.name', ''); stg.showModal(); });
+$('openSettings').addEventListener('click', () => { applyBg(); drawPushState(); drawCalState(); drawReadouts(); $('nameInput').value = meta.name || ls.get('kaishu2.name', ''); stg.showModal(); });
 $('closeSettings').addEventListener('click', () => stg.close());
 stg.addEventListener('click', (e) => { if (e.target === stg) stg.close(); });
 $('pickBtn').addEventListener('click', () => $('file').click());
@@ -889,11 +986,13 @@ function toast(msg) {
 function setSync(kind, txt) { const s = $('sync'); s.className = 'sync ' + (kind === 'ok' ? 'ok' : kind === 'off' || kind === 'local' ? 'off' : ''); s.textContent = txt; }
 
 let migrated = false;
+let calAutoDone = false;
 function afterLogin() {
   $('logoutBtn').hidden = false;
   $('accountInfo').textContent = user ? 'Sesión: ' + (user.email || user.displayName || '') : '';
   if (!migrated) { migrated = true; migrateLegacy(); }
   initPush();
+  setTimeout(() => { maybeShare(); refreshCal(false); }, 400);
 }
 
 function applyMode(animate) {
@@ -921,7 +1020,6 @@ $('coreBtn').addEventListener('click', () => {
   mkc = !mkc;
   ls.set('kaishu2.mkc', mkc ? '1' : '0');
   applyMode(true);
-  toast(mkc ? 'Modo Kaishu Chambeador activado' : 'Volviste al modo personal');
 });
 $('coreBtn').addEventListener('animationend', () => $('coreBtn').classList.remove('kick'));
 $('nameInput').addEventListener('change', () => {
@@ -1069,6 +1167,324 @@ function bootSequence() {
   [['p-notas', 450], ['p-proy', 1150], ['p-mail', 1850]].forEach(([id, t]) => setTimeout(() => typePanel(id), Math.max(0, t + 120 - now)));
 }
 
+/* ---------- Compartir desde otras apps (Android) ---------- */
+(function readShare() {
+  const q = new URLSearchParams(location.search);
+  const title = q.get('title') || '', text = q.get('text') || '', url = q.get('url') || '';
+  if (!title && !text && !url) return;
+  try { sessionStorage.setItem('kaishu2.share', JSON.stringify({ title, text, url })); } catch (e) {}
+  history.replaceState(null, '', location.pathname);
+})();
+let shKind = 'nota', shAreaV = 'personal', shUrl = '';
+const shDlg = $('shareDlg');
+function drawShSeg() {
+  const seg = (box, opts, cur, set) => box.replaceChildren(...opts.map(([k, n]) => {
+    const b = el('button', 'filter', n);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(cur === k));
+    b.addEventListener('click', () => { set(k); drawShSeg(); });
+    return b;
+  }));
+  seg($('shKind'), [['nota', 'Nota'], ['proyecto', 'Proyecto']], shKind, (k) => { shKind = k; });
+  seg($('shArea'), [['personal', 'Personal'], ['laboral', 'Laboral (MKC)']], shAreaV, (k) => { shAreaV = k; });
+}
+function maybeShare() {
+  const sh = ss.json('kaishu2.share', null);
+  if (!sh) return;
+  try { sessionStorage.removeItem('kaishu2.share'); } catch (e) {}
+  let { title, text, url } = sh;
+  if (!url) { const m = (text || '').match(/https?:\/\/\S+/); if (m) { url = m[0]; text = text.replace(m[0], '').trim(); } }
+  const parts = [title, text].map((x) => (x || '').trim()).filter(Boolean).filter((v, i, a) => a.indexOf(v) === i);
+  shUrl = okLink(url) ? url : '';
+  $('shText').value = parts.join('\n') || '';
+  $('shLink').textContent = shUrl;
+  $('shLinkBox').hidden = !shUrl;
+  shKind = 'nota';
+  shAreaV = curArea();
+  drawShSeg();
+  shDlg.showModal();
+}
+$('shCancel').addEventListener('click', () => shDlg.close());
+$('shSave').addEventListener('click', () => {
+  const txt = $('shText').value.trim();
+  if (!txt && !shUrl) return toast('No hay nada para guardar');
+  if (shKind === 'nota') {
+    addItem({ kind: 'nota', area: shAreaV, text: (txt.replace(/\s*\n+\s*/g, ' — ') || shUrl).slice(0, 240), link: shUrl, due: null, remind: '', repeat: '' });
+  } else {
+    const lines = txt.split('\n');
+    addItem({ kind: 'proyecto', area: shAreaV, text: (lines[0] || shUrl).slice(0, 120), body: lines.slice(1).join('\n').trim(), link: shUrl, status: 'idea', comments: [] });
+  }
+  shDlg.close();
+  const where = shKind === 'nota' ? 'Notas' : 'Proyectos';
+  toast(shAreaV !== curArea() ? 'Guardado en ' + where + (shAreaV === 'laboral' ? ' del MKC' : ' personales') : 'Guardado en ' + where);
+});
+
+/* ---------- Dictado por voz ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null;
+document.querySelectorAll('.mic').forEach((b) => {
+  if (!SR) return;
+  b.hidden = false;
+  b.setAttribute('aria-pressed', 'false');
+  b.addEventListener('click', () => {
+    if (rec) { rec.stop(); return; }
+    const input = $(b.dataset.mic);
+    const base = input.value.trim();
+    rec = new SR();
+    rec.lang = 'es-AR';
+    rec.interimResults = true;
+    rec.continuous = false;
+    rec.onresult = (e) => {
+      let txt = '';
+      for (let i = 0; i < e.results.length; i++) txt += e.results[i][0].transcript;
+      txt = txt.trim();
+      if (!base && txt) txt = txt.charAt(0).toUpperCase() + txt.slice(1);
+      input.value = (base ? base + ' ' : '') + txt;
+    };
+    rec.onerror = (e) => {
+      if (e.error === 'aborted') return;
+      toast(e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'Permití el micrófono para dictar'
+        : e.error === 'no-speech' ? 'No te escuché, probá de nuevo' : 'No se pudo dictar (' + e.error + ')');
+    };
+    rec.onend = () => {
+      b.classList.remove('rec');
+      b.setAttribute('aria-pressed', 'false');
+      eye.el.classList.remove('listening');
+      rec = null;
+      input.focus();
+    };
+    try {
+      rec.start();
+      b.classList.add('rec');
+      b.setAttribute('aria-pressed', 'true');
+      eye.el.classList.add('listening');
+    } catch (e) { rec = null; toast('No se pudo usar el micrófono'); }
+  });
+});
+
+/* ---------- Clima y dólar ---------- */
+const GEO_DEF = { lat: -34.6, lon: -58.38, name: 'CABA' };
+const WX_SVG = {
+  sun: '<circle cx="12" cy="12" r="4"></circle><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"></path>',
+  moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"></path>',
+  partly: '<path d="M8 3v1.5M3.3 5.3l1 1M2 10h1.5M12.7 5.3l-1 1"></path><path d="M5.5 11.5A3.5 3.5 0 0 1 11.7 9"></path><path d="M9 20h8.5a3.5 3.5 0 0 0 .4-7 5 5 0 0 0-9.6 1.3A3 3 0 0 0 9 20z"></path>',
+  cloud: '<path d="M7 19h10a4 4 0 0 0 .6-8A6 6 0 0 0 6.2 10.5 4.3 4.3 0 0 0 7 19z"></path>',
+  rain: '<path d="M7 15h10a4 4 0 0 0 .6-8A6 6 0 0 0 6.2 6.5 4.3 4.3 0 0 0 7 15z"></path><path d="M8 18l-1 3M12 18l-1 3M16 18l-1 3"></path>',
+  storm: '<path d="M7 14h10a4 4 0 0 0 .6-8A6 6 0 0 0 6.2 5.5 4.3 4.3 0 0 0 7 14z"></path><path d="M12 15l-2 4h3l-2 4"></path>',
+  fog: '<path d="M4 10h16M6 14h12M4 18h16M8 6h8"></path>',
+  snow: '<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"></path>'
+};
+function wxInfo(code, day) {
+  if (code === 0) return { k: day ? 'sun' : 'moon', t: 'Despejado' };
+  if (code <= 2) return { k: day ? 'partly' : 'moon', t: 'Algo nublado' };
+  if (code === 3) return { k: 'cloud', t: 'Nublado' };
+  if (code === 45 || code === 48) return { k: 'fog', t: 'Niebla' };
+  if (code >= 51 && code <= 57) return { k: 'rain', t: 'Llovizna' };
+  if ((code >= 61 && code <= 67) || (code >= 80 && code <= 82)) return { k: 'rain', t: code >= 80 ? 'Chaparrones' : 'Lluvia' };
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return { k: 'snow', t: 'Nieve' };
+  if (code >= 95) return { k: 'storm', t: 'Tormenta' };
+  return { k: 'cloud', t: 'Nublado' };
+}
+const money = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
+async function loadWx(force) {
+  const geo = ls.json('kaishu2.geo', GEO_DEF);
+  const c = ls.json('kaishu2.wx', null);
+  if (!force && c && Date.now() - c.at < 30 * 60000 && c.lat === geo.lat) { drawReadouts(); return; }
+  try {
+    const u = 'https://api.open-meteo.com/v1/forecast?latitude=' + geo.lat + '&longitude=' + geo.lon +
+      '&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=1&timezone=auto';
+    const r = await fetch(u);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+    ls.set('kaishu2.wx', JSON.stringify({ at: Date.now(), lat: geo.lat, t: d.current.temperature_2m, code: d.current.weather_code, day: d.current.is_day,
+      max: d.daily.temperature_2m_max[0], min: d.daily.temperature_2m_min[0], rain: d.daily.precipitation_probability_max[0] }));
+  } catch (e) { console.warn('clima', e); }
+  drawReadouts();
+}
+async function loadUsd(force) {
+  const c = ls.json('kaishu2.usd', null);
+  if (!force && c && Date.now() - c.at < 30 * 60000) { drawReadouts(); return; }
+  try {
+    const [b, o] = await Promise.all(['blue', 'oficial'].map((k) => fetch('https://dolarapi.com/v1/dolares/' + k).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })));
+    ls.set('kaishu2.usd', JSON.stringify({ at: Date.now(), blue: Number(b.venta), oficial: Number(o.venta) }));
+  } catch (e) {
+    try {
+      const d = await fetch('https://api.bluelytics.com.ar/v2/latest').then((r) => r.json());
+      ls.set('kaishu2.usd', JSON.stringify({ at: Date.now(), blue: Number(d.blue.value_sell), oficial: Number(d.oficial.value_sell) }));
+    } catch (e2) { console.warn('dólar', e2); }
+  }
+  drawReadouts();
+}
+function drawReadouts() {
+  const show = ls.get('kaishu2.ro', '1') === '1';
+  const wx = ls.json('kaishu2.wx', null), usd = ls.json('kaishu2.usd', null);
+  const geo = ls.json('kaishu2.geo', GEO_DEF);
+  document.querySelectorAll('.readouts').forEach((box) => {
+    box.replaceChildren();
+    box.hidden = !show || (!wx && !usd);
+    if (wx && typeof wx.t === 'number') {
+      const info = wxInfo(wx.code, wx.day);
+      const d = el('div', 'ro ro-wx');
+      d.title = geo.name + ': máx ' + Math.round(wx.max) + '° / mín ' + Math.round(wx.min) + '°' + (wx.rain != null ? ' · lluvia ' + wx.rain + '%' : '');
+      const ic = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      ic.setAttribute('viewBox', '0 0 24 24'); ic.setAttribute('width', '20'); ic.setAttribute('height', '20'); ic.setAttribute('aria-hidden', 'true');
+      ic.setAttribute('fill', 'none'); ic.setAttribute('stroke', 'currentColor'); ic.setAttribute('stroke-width', '1.8'); ic.setAttribute('stroke-linecap', 'round'); ic.setAttribute('stroke-linejoin', 'round');
+      ic.innerHTML = WX_SVG[info.k];
+      d.append(ic, el('b', null, Math.round(wx.t) + '°'), el('span', null, info.t + (wx.rain >= 40 ? ' · lluvia ' + wx.rain + '%' : '')));
+      box.append(d);
+    }
+    if (usd && usd.blue) {
+      const d = el('div', 'ro ro-usd');
+      d.append(el('span', 'ro-k', 'USD'), el('b', null, '$' + money.format(usd.blue)), el('span', null, 'blue'));
+      if (usd.oficial) { const of = el('span', 'ro-of'); of.append(el('span', 'ro-sep', '·'), el('b', null, '$' + money.format(usd.oficial)), el('span', null, 'oficial')); d.append(of); }
+      box.append(d);
+    }
+  });
+  $('wxState').textContent = 'Clima de ' + geo.name + (wx ? ' (actualizado ' + ago(wx.at) + ')' : '') + '. Dólar blue y oficial (venta).';
+  $('roToggle').textContent = show ? 'Ocultar' : 'Mostrar';
+}
+$('roToggle').addEventListener('click', () => { ls.set('kaishu2.ro', ls.get('kaishu2.ro', '1') === '1' ? '0' : '1'); drawReadouts(); });
+$('geoBtn').addEventListener('click', () => {
+  if (!navigator.geolocation) return toast('Este dispositivo no da la ubicación');
+  navigator.geolocation.getCurrentPosition((p) => {
+    ls.set('kaishu2.geo', JSON.stringify({ lat: Number(p.coords.latitude.toFixed(2)), lon: Number(p.coords.longitude.toFixed(2)), name: 'tu ubicación' }));
+    loadWx(true);
+    toast('Clima de tu ubicación');
+  }, () => toast('No pude obtener tu ubicación'), { timeout: 10000, maximumAge: 3600000 });
+});
+
+/* ---------- Google Calendar (cuenta personal) ---------- */
+const CAL_SCOPE = 'openid email https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.events';
+const CAL_API = 'https://www.googleapis.com/calendar/v3/';
+function calConnected() { return !!(meta.cal && meta.cal.email); }
+function calToken() { const t = ss.json('kaishu2.ctok', null); return t && t.exp > Date.now() + 60000 ? t.t : null; }
+function storeCalToken(resp) { ss.set('kaishu2.ctok', { t: resp.access_token, exp: Date.now() + (Number(resp.expires_in) || 3600) * 1000 }); }
+function requestCal(hint, onToken) {
+  if (!HAS_GMAIL) { toast('Falta configurar el ID de cliente de Google'); return; }
+  if (!gisOk()) return;
+  const opts = {
+    client_id: CFG.googleClientId,
+    scope: CAL_SCOPE,
+    callback: (resp) => { if (resp.error) { toast('Google no dio acceso: ' + resp.error); return; } storeCalToken(resp); onToken(resp.access_token); },
+    error_callback: (err) => { if (err && err.type !== 'popup_closed') toast('No se pudo abrir la ventana de Google'); }
+  };
+  if (hint) { opts.hint = hint; opts.prompt = ''; } else opts.prompt = 'select_account consent';
+  window.google.accounts.oauth2.initTokenClient(opts).requestAccessToken();
+}
+function withCal(fn) {
+  const tk = calToken();
+  if (tk) return fn(tk);
+  requestCal(meta.cal && meta.cal.email, fn);
+}
+async function fetchCal(token) {
+  const s = new Date(); s.setHours(0, 0, 0, 0);
+  const e = new Date(s); e.setDate(e.getDate() + 1);
+  const cl = await gfetch(CAL_API + 'users/me/calendarList?minAccessRole=reader&maxResults=50', token);
+  const cals = (cl.items || []).filter((c) => c.selected !== false && !c.hidden).slice(0, 10);
+  const lists = await pool(cals, 4, (c) => gfetch(CAL_API + 'calendars/' + encodeURIComponent(c.id) + '/events?singleEvents=true&orderBy=startTime&maxResults=25&timeMin=' +
+    encodeURIComponent(s.toISOString()) + '&timeMax=' + encodeURIComponent(e.toISOString()), token)
+    .then((r) => (r.items || []).filter((ev) => ev.status !== 'cancelled' && ev.start).map((ev) => ({
+      t: ev.summary || '(sin título)', s: ev.start.dateTime || ev.start.date, e: (ev.end && (ev.end.dateTime || ev.end.date)) || '',
+      all: !ev.start.dateTime, cal: c.primary ? '' : (c.summaryOverride || c.summary || ''), link: okLink(ev.htmlLink) ? ev.htmlLink : ''
+    }))));
+  const events = lists.flat().filter(Boolean).sort((a, b) => (a.all === b.all ? a.s.localeCompare(b.s) : a.all ? -1 : 1)).slice(0, 30);
+  meta.cal = { ...(meta.cal || {}), at: Date.now(), day: today(), events };
+  backend.saveMeta({ cal: meta.cal });
+  render();
+}
+function refreshCal(interactive) {
+  if (!calConnected()) return;
+  const tk = calToken();
+  const run = (t) => fetchCal(t).catch((e) => { if (e.status === 401) ss.set('kaishu2.ctok', null); toast('No pude leer el calendario (' + e.message + ')'); });
+  if (tk) return run(tk);
+  if (interactive) requestCal(meta.cal.email, run);
+}
+async function calCreate(id, text, due) {
+  withCal(async (token) => {
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const r = await fetch(CAL_API + 'calendars/primary/events', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ summary: text, description: 'Desde KNotas', start: { dateTime: new Date(due).toISOString(), timeZone: tz },
+          end: { dateTime: new Date(due + 30 * 60000).toISOString(), timeZone: tz }, reminders: { useDefault: true } })
+      });
+      if (!r.ok) { const er = new Error('HTTP ' + r.status); er.status = r.status; throw er; }
+      const ev = await r.json();
+      saveItem(id, { calEventId: ev.id, calLink: okLink(ev.htmlLink) ? ev.htmlLink : '' });
+      toast('Agendado en tu Calendar');
+      updateCal();
+      if (meta.cal && meta.cal.day === today() && ymd(new Date(due)) === today()) refreshCal(false);
+    } catch (e) {
+      if (e.status === 401) ss.set('kaishu2.ctok', null);
+      toast('No pude agendarlo (' + e.message + ')');
+    }
+  });
+}
+function drawCalState() {
+  const s = $('calState'), b = $('calBtn');
+  if (!HAS_GMAIL) { s.textContent = 'Falta configurar el ID de cliente de Google.'; b.hidden = true; $('calOff').hidden = true; return; }
+  b.hidden = false;
+  if (calConnected()) {
+    s.textContent = 'Conectado: ' + meta.cal.email + '. Tu agenda de hoy aparece arriba de las notas.';
+    b.textContent = 'Actualizar agenda';
+    $('calOff').hidden = false;
+  } else {
+    s.textContent = 'Mostrá tu agenda del día en KNotas y agendá notas directo en tu calendario.';
+    b.textContent = 'Conectar Calendar';
+    $('calOff').hidden = true;
+  }
+}
+$('calBtn').addEventListener('click', () => {
+  if (calConnected()) { refreshCal(true); return; }
+  requestCal(null, async (token) => {
+    try {
+      const who = await gfetch('https://www.googleapis.com/oauth2/v3/userinfo', token);
+      meta.cal = { email: who.email };
+      backend.saveMeta({ cal: meta.cal });
+      await fetchCal(token);
+      toast('Calendar conectado: ' + who.email);
+      drawCalState();
+    } catch (e) { toast('No pude conectar el calendario (' + e.message + ')'); }
+  });
+});
+$('calOff').addEventListener('click', () => askConfirm([{ title: '¿Desconectar Google Calendar?', txt: 'Tu agenda deja de mostrarse en KNotas. Lo que ya agendaste sigue en tu calendario.', no: 'Cancelar', yes: 'Desconectar' }],
+  () => { meta.cal = null; backend.saveMeta({ cal: null }); ss.set('kaishu2.ctok', null); drawCalState(); render(); }));
+function drawAgenda(nl) {
+  const c = meta.cal;
+  if (!c || !c.email) return;
+  const fresh = c.day === today();
+  const evs = fresh ? (c.events || []) : [];
+  const g = el('div', 'group g-agenda');
+  const h = el('div', 'group-head');
+  h.append(document.createTextNode('Agenda de hoy '), el('span', 'n', String(evs.length)));
+  const rf = el('button', 'agenda-rf');
+  rf.type = 'button';
+  rf.setAttribute('aria-label', 'Actualizar agenda');
+  rf.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"></path><path d="M21 3v5h-5"></path></svg>';
+  rf.addEventListener('click', () => refreshCal(true));
+  h.append(rf);
+  g.append(h);
+  if (!fresh) g.append(el('p', 'agenda-empty', 'Tocá ↻ para traer los eventos de hoy.'));
+  else if (!evs.length) g.append(el('p', 'agenda-empty', 'Nada agendado para hoy.'));
+  else {
+    const ul = el('ul', 'agenda');
+    const now = Date.now();
+    evs.forEach((ev) => {
+      const li = el(ev.link ? 'a' : 'li', 'ev');
+      if (ev.link) { li.href = ev.link; li.target = '_blank'; li.rel = 'noopener'; }
+      const st = new Date(ev.s).getTime(), en = ev.e ? new Date(ev.e).getTime() : st;
+      if (!ev.all && en < now) li.classList.add('past');
+      if (!ev.all && st <= now && now < en) li.classList.add('now');
+      li.append(el('span', 'ev-time', ev.all ? 'Todo el día' : hm(new Date(ev.s))), el('span', 'ev-text', ev.t));
+      if (ev.cal) li.append(el('span', 'ev-cal', ev.cal));
+      if (ev.link) { const w = el('li'); w.append(li); ul.append(w); } else ul.append(li);
+    });
+    g.append(ul);
+  }
+  nl.append(g);
+}
+
 async function boot() {
   applyBg();
   applyMode(false);
@@ -1081,14 +1497,23 @@ async function boot() {
   catch (e) { console.error(e); toast('No se pudo conectar con Firebase, uso modo local'); backend = LocalBackend(); }
   backend.start(
     (list) => { items = new Map(list.map((i) => [i.id, i])); if (!seqDone && list.length) bootSequence(); else render(); },
-    (m) => { meta = m || {}; if (meta.name) ls.set('kaishu2.name', meta.name); render(); }
+    (m) => {
+      meta = m || {};
+      if (meta.name) ls.set('kaishu2.name', meta.name);
+      // La primera vez que llega la agenda guardada, la refresca si hay permiso vigente
+      if (!calAutoDone && calConnected()) { calAutoDone = true; if (meta.cal.day !== today() || Date.now() - (meta.cal.at || 0) > 15 * 60000) refreshCal(false); }
+      render();
+    }
   );
-  if (backend.mode === 'local') { migrateLegacy(); drawPushState(); }
+  if (backend.mode === 'local') { migrateLegacy(); drawPushState(); setTimeout(() => { maybeShare(); refreshCal(false); }, 400); }
   $('loginBtn').addEventListener('click', async () => {
     $('gateMsg').textContent = '';
     try { await backend.login(); } catch (e) { $('gateMsg').textContent = 'No se pudo entrar: ' + (e.code || e.message); }
   });
   loadGis();
+  drawReadouts();
+  loadWx(false); loadUsd(false);
+  setInterval(() => { if (!document.hidden) { loadWx(false); loadUsd(false); refreshCal(false); } }, 15 * 60000);
   setInterval(render, 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
 }

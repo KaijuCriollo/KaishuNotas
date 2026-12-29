@@ -6,6 +6,11 @@ Notas, proyectos y correo en un solo panel, sincronizado entre la PC y el celu.
 - **Fecha límite y aviso:** el botón del reloj al anotar, o tocando la nota. Con fecha aparece **Agendar en Calendar** (te avisa Google Calendar a la hora exacta) y, si elegís un aviso, te llega una **notificación push aunque la app esté cerrada**.
 - **Proyectos:** ideas con descripción y estado (Idea, En marcha, En pausa, Hecho).
 - **Correo:** cuántos mails sin leer tenés en cada Gmail conectado, agrupados por remitente (ej. Mercado Pago 5, Galicia 2). Solo lee el remitente de los sin leer, nunca el contenido.
+- **Notas programadas y que se repiten:** en la fila del reloj (o al editar) elegís *Repetir* (todos los días, cada semana, cada 2 semanas, cada mes, cada año) y *Aparece desde*. Al tacharla vuelve sola en la próxima fecha; las que todavía no tocan quedan en *Programadas*.
+- **Compartir a KNotas (Android):** desde cualquier app, *Compartir → KNotas* guarda el texto o link como nota o proyecto. Si ya tenías la app instalada, desinstalala y volvé a instalarla para que aparezca en el menú.
+- **Dictado por voz:** el micrófono de la barra escribe lo que decís (el ojo se pone a escuchar).
+- **Google Calendar (cuenta personal):** en *Ajustes → Conectar Calendar*. Muestra tu agenda de hoy arriba de las notas y el botón *Agendar en mi Calendar* crea el evento directo.
+- **Clima y dólar:** clima de CABA (o tu ubicación, desde Ajustes) con Open-Meteo, y dólar blue/oficial con DolarAPI.
 - **Eliminar** pide confirmación 3 veces. **Fondo** e intensidad de los paneles en Ajustes.
 
 Mientras no completes `firebase-config.js`, la app funciona en **modo local** (solo en ese dispositivo).
@@ -42,6 +47,9 @@ Borrá los archivos viejos que ya no están. La app queda en `https://<tu-usuari
 Al conectar cada cuenta, Google va a decir que la app "no está verificada": es normal porque es una app tuya. Tocá **Configuración avanzada → Ir a Kaishu**.
 La conexión dura una hora; después tocá **↻** en la cuenta y se renueva (a veces abre una ventanita de Google un segundo).
 Mientras la app esté en modo "prueba" en Google, cada tanto (aprox. una vez por semana) te va a pedir aceptar de nuevo.
+
+### 4 bis. Google Calendar
+En Google Cloud → *APIs y servicios → Biblioteca* → **Google Calendar API → Habilitar** (mismo proyecto). No hace falta otro ID de cliente.
 
 ### 5. Notificaciones push
 1. En Firebase: ⚙️ **Configuración del proyecto → Cloud Messaging → Certificados push web → Generar par de claves**. Copiá la clave en `vapidKey` de `firebase-config.js`.
