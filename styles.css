@@ -16,6 +16,7 @@
   --amber:#FFB547;
   --amber-dim:rgba(255,181,71,.16);
   --red:#FF5D73;
+  --orange:#FF8A2A;
   --red-dim:rgba(255,93,115,.16);
   --panel-a:.55;
   --safe-t:env(safe-area-inset-top,0px);
@@ -151,6 +152,7 @@ body.mkc .mode-tag{display:block}
 .chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;font-size:12px;font-weight:500;border:1px solid var(--line-2);color:var(--muted);white-space:nowrap}
 .chip.amber{border-color:rgba(255,181,71,.45);color:var(--amber);background:var(--amber-dim)}
 .chip.red{border-color:rgba(255,93,115,.5);color:var(--red);background:var(--red-dim)}
+.chip.or{border-color:rgba(255,138,42,.55);color:var(--orange);background:rgba(255,138,42,.14)}
 .chip.cy{border-color:rgba(var(--glow),.4);color:var(--cy);background:var(--cy-dim)}
 
 /* Proyectos */
@@ -159,7 +161,7 @@ body.mkc .mode-tag{display:block}
 .filter{flex:none;height:34px;padding:0 12px;border:1px solid var(--line-2);background:transparent;color:var(--muted);font-family:var(--display);font-weight:600;font-size:14px;letter-spacing:.04em}
 .filter[aria-pressed="true"]{border-color:var(--cy);color:var(--cy);background:var(--cy-dim)}
 .proj{display:block;width:100%;text-align:left;border:0;border-left:2px solid var(--line-2);background:rgba(var(--glow),.03);padding:12px 14px;margin-bottom:10px}
-.proj[data-status="marcha"]{border-left-color:var(--cy)}
+.proj[data-status="marcha"]{border-left-color:var(--orange)}
 .proj[data-status="pausa"]{border-left-color:var(--amber)}
 .proj[data-status="hecho"]{border-left-color:var(--muted);opacity:.7}
 .proj h3{margin:0 0 4px;font-family:var(--display);font-size:18px;font-weight:700;letter-spacing:.02em}
@@ -277,6 +279,7 @@ body.mkc{
   --muted:#C59A8F;
   --amber:#FFB24A;
   --amber-dim:rgba(255,178,74,.16);
+  --orange:#FF8A2A;
 }
 body.mkc .bg.is-default{filter:hue-rotate(165deg) saturate(1.7) brightness(.85)}
 body.mkc .tint{opacity:1}
@@ -482,3 +485,15 @@ html,body{overflow-x:hidden;max-width:100%}
   .ro-desk .ro b{font-size:21px}
   .ro-desk .ro svg{width:24px;height:24px}
 }
+
+/* ===== Modo laboral: la columna de correo pasa a ser la agenda del laburo ===== */
+.v-work{display:none}
+body.mkc .v-mail{display:none}
+body.mkc .v-work{display:revert}
+body.mkc .scroll.v-work{display:block}
+body.mkc .composer.v-work{display:flex}
+.work-day{margin:14px 0 4px;font-family:var(--display);font-size:14px;letter-spacing:.06em;color:var(--accent-2)}
+.work-day:first-child{margin-top:4px}
+.work-help{color:var(--muted);font-size:14px;line-height:1.5}
+.work-help ol{margin:8px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.work-help b{color:var(--ice);font-weight:600}

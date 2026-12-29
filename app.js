@@ -274,9 +274,12 @@ function draw() {
   const activos = proys.filter((p) => p.status !== 'hecho');
   const enMarcha = activos.filter((p) => p.status === 'marcha').length;
   gauge('gProy', activos.length, activos.length ? enMarcha / activos.length : 0, activos.length === 1 ? 'proyecto' : 'proyectos');
-  gauge('gMail', mailTotal, Math.min(1, mailTotal / 20), mailTotal === 1 ? 'mail' : 'mails');
+  const third = mkc ? workToday().left : mailTotal;
+  if (mkc) { const w = workToday(); gauge('gMail', w.left, w.all.length ? w.left / w.all.length : 0, w.left === 1 ? 'evento' : 'eventos'); }
+  else gauge('gMail', mailTotal, Math.min(1, mailTotal / 20), mailTotal === 1 ? 'mail' : 'mails');
+  $('gMail').setAttribute('aria-label', mkc ? 'Ver agenda laboral' : 'Ver correo');
   const tc = $('tabMailCount');
-  tc.hidden = !mailTotal; tc.textContent = mailTotal > 99 ? '99+' : String(mailTotal);
+  tc.hidden = !third; tc.textContent = third > 99 ? '99+' : String(third);
 
   // Notas
   $('notasMeta').textContent = pending.length ? pending.length + ' pendientes' : '';
@@ -292,7 +295,7 @@ function draw() {
     g.append(h, ul);
     nl.append(g);
   };
-  drawAgenda(nl);
+  if (!mkc) drawAgenda(nl);
   group('g-over', 'Vencidas', over, 'over');
   if (over.length && !sessionStorage.getItem('kaishu2.zapOver')) {
     try { sessionStorage.setItem('kaishu2.zapOver', '1'); } catch (e) {}
@@ -344,7 +347,7 @@ function draw() {
     if (p.body) b.append(el('p', null, p.body));
     const sub = el('div', 'row-sub');
     const cms = p.comments || [];
-    sub.append(chip(statusName(p.status), p.status === 'marcha' ? 'cy' : p.status === 'pausa' ? 'amber' : ''));
+    sub.append(chip(statusName(p.status), p.status === 'marcha' ? 'or' : p.status === 'pausa' ? 'amber' : ''));
     if (cms.length) sub.append(chip(cms.length + (cms.length === 1 ? ' comentario' : ' comentarios'), ''));
     if (okLink(p.link)) sub.append(chip('enlace', ''));
     sub.append(el('span', null, 'anotado ' + ago(p.createdAt)));
@@ -361,6 +364,7 @@ function draw() {
   }
 
   drawMail();
+  drawWork();
 }
 
 function gauge(id, n, frac, label) {
@@ -1017,6 +1021,7 @@ function applyMode(animate) {
   core.title = mkc ? 'Salir del Modo Kaishu Chambeador' : 'Modo Kaishu Chambeador';
   document.querySelector('meta[name=theme-color]').setAttribute('content', mkc ? '#0B0304' : '#040A12');
   $('notaText').placeholder = mkc ? 'Anotar un pendiente laboral…' : 'Anotar un pendiente…';
+  $('h-mail').textContent = mkc ? 'Agenda laboral' : 'Correo';
   $('proyText').placeholder = mkc ? 'Anotar un proyecto laboral…' : 'Anotar una idea de proyecto…';
   if (animate) {
     core.classList.remove('kick'); void core.offsetWidth; core.classList.add('kick');
@@ -1393,16 +1398,35 @@ function withCal(fn) {
 async function fetchCal(token) {
   const s = new Date(); s.setHours(0, 0, 0, 0);
   const e = new Date(s); e.setDate(e.getDate() + 1);
-  const cl = await gfetch(CAL_API + 'users/me/calendarList?minAccessRole=reader&maxResults=50', token);
-  const cals = (cl.items || []).filter((c) => c.selected !== false && !c.hidden).slice(0, 10);
-  const lists = await pool(cals, 4, (c) => gfetch(CAL_API + 'calendars/' + encodeURIComponent(c.id) + '/events?singleEvents=true&orderBy=startTime&maxResults=25&timeMin=' +
-    encodeURIComponent(s.toISOString()) + '&timeMax=' + encodeURIComponent(e.toISOString()), token)
+  const cl = await gfetch(CAL_API + 'users/me/calendarList?minAccessRole=freeBusyReader&maxResults=100', token);
+  const all = (cl.items || []).filter((c) => !c.deleted);
+  const workId = (meta.cal && meta.cal.work) || '';
+  const workCal = workId && all.find((c) => c.id === workId);
+  const cals = all.filter((c) => c.id !== workId && c.selected !== false && !c.hidden && c.accessRole !== 'freeBusyReader').slice(0, 10);
+  const fetchEv = (c, from, to, max, busy) => gfetch(CAL_API + 'calendars/' + encodeURIComponent(c.id) + '/events?singleEvents=true&orderBy=startTime&maxResults=' + max + '&timeMin=' +
+    encodeURIComponent(from.toISOString()) + '&timeMax=' + encodeURIComponent(to.toISOString()), token)
     .then((r) => (r.items || []).filter((ev) => ev.status !== 'cancelled' && ev.start).map((ev) => ({
-      t: ev.summary || '(sin título)', s: ev.start.dateTime || ev.start.date, e: (ev.end && (ev.end.dateTime || ev.end.date)) || '',
-      all: !ev.start.dateTime, cal: c.primary ? '' : (c.summaryOverride || c.summary || ''), link: okLink(ev.htmlLink) ? ev.htmlLink : ''
-    }))));
-  const events = lists.flat().filter(Boolean).sort((a, b) => (a.all === b.all ? a.s.localeCompare(b.s) : a.all ? -1 : 1)).slice(0, 30);
-  meta.cal = { ...(meta.cal || {}), at: Date.now(), day: today(), events };
+      t: ev.summary || (busy ? 'Ocupado' : '(sin título)'), s: ev.start.dateTime || ev.start.date, e: (ev.end && (ev.end.dateTime || ev.end.date)) || '',
+      d: ev.start.date || ymd(new Date(ev.start.dateTime)),
+      all: !ev.start.dateTime, cal: c.primary || busy ? '' : (c.summaryOverride || c.summary || ''), link: okLink(ev.htmlLink) ? ev.htmlLink : ''
+    })));
+  const byTime = (a, b) => (a.d !== b.d ? a.d.localeCompare(b.d) : a.all === b.all ? a.s.localeCompare(b.s) : a.all ? -1 : 1);
+  const lists = await pool(cals, 4, (c) => fetchEv(c, s, e, 25, false));
+  const events = lists.flat().filter(Boolean).sort(byTime).slice(0, 30);
+  let workEvents = null;
+  if (workCal) {
+    const we = new Date(s); we.setDate(we.getDate() + 7);
+    if (workCal.accessRole === 'freeBusyReader') {
+      // Solo libre/ocupado: Google no da los títulos, solo los horarios
+      const r = await fetch(CAL_API + 'freeBusy', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ timeMin: s.toISOString(), timeMax: we.toISOString(), items: [{ id: workCal.id }] }) }).then((x) => (x.ok ? x.json() : {})).catch(() => ({}));
+      const busy = (r.calendars && r.calendars[workCal.id] && r.calendars[workCal.id].busy) || [];
+      workEvents = busy.map((x) => ({ t: 'Ocupado', s: x.start, e: x.end, d: ymd(new Date(x.start)), all: false, cal: '', link: '' }));
+    } else workEvents = (await fetchEv(workCal, s, we, 60, true).catch(() => []));
+    workEvents.sort(byTime);
+  }
+  const calList = all.map((c) => ({ id: c.id, name: c.summaryOverride || c.summary || c.id, primary: !!c.primary })).slice(0, 60);
+  meta.cal = { ...(meta.cal || {}), at: Date.now(), day: today(), events, workEvents, cals: calList };
   backend.saveMeta({ cal: meta.cal });
   render();
 }
@@ -1439,6 +1463,7 @@ function drawCalState() {
   const s = $('calState'), b = $('calBtn');
   if (!HAS_GMAIL) { s.textContent = 'Falta configurar el ID de cliente de Google.'; b.hidden = true; $('calOff').hidden = true; return; }
   b.hidden = false;
+  drawWorkPick();
   if (calConnected()) {
     s.textContent = 'Conectado: ' + meta.cal.email + '. Tu agenda de hoy aparece arriba de las notas.';
     b.textContent = 'Actualizar agenda';
@@ -1464,6 +1489,78 @@ $('calBtn').addEventListener('click', () => {
 });
 $('calOff').addEventListener('click', () => askConfirm([{ title: '¿Desconectar Google Calendar?', txt: 'Tu agenda deja de mostrarse en KNotas. Lo que ya agendaste sigue en tu calendario.', no: 'Cancelar', yes: 'Desconectar' }],
   () => { meta.cal = null; backend.saveMeta({ cal: null }); ss.set('kaishu2.ctok', null); drawCalState(); render(); }));
+function workToday() {
+  const c = meta.cal;
+  const all = (c && c.work && c.day === today() ? (c.workEvents || []) : []).filter((ev) => ev.d === today());
+  const now = Date.now();
+  return { all, left: all.filter((ev) => ev.all || new Date(ev.e || ev.s).getTime() > now).length };
+}
+function drawWorkPick() {
+  const box = $('calWorkBox'), sel = $('calWork');
+  box.hidden = !calConnected();
+  if (box.hidden) return;
+  const cals = (meta.cal.cals || []);
+  sel.replaceChildren();
+  const add = (v, t) => { const o = el('option', null, t); o.value = v; sel.append(o); };
+  add('', cals.length ? 'Ninguno' : 'Tocá "Actualizar agenda" para ver tus calendarios');
+  cals.filter((c) => !c.primary).forEach((c) => add(c.id, c.name));
+  sel.value = meta.cal.work || '';
+}
+$('calWork').addEventListener('change', (e) => {
+  meta.cal = { ...meta.cal, work: e.target.value, workEvents: null };
+  backend.saveMeta({ cal: meta.cal });
+  render();
+  if (e.target.value) { refreshCal(true); toast('Listo: lo vas a ver en el modo MKC'); }
+});
+$('workRefresh').addEventListener('click', () => refreshCal(true));
+$('workPick').addEventListener('click', () => $('openSettings').click());
+function drawWork() {
+  const box = $('workList');
+  box.replaceChildren();
+  const c = meta.cal;
+  const help = (html) => { const d = el('div', 'work-help'); d.innerHTML = html; box.append(d); };
+  $('workMeta').textContent = '';
+  $('workRefresh').disabled = !(c && c.work);
+  if (!c || !c.email) {
+    help('Primero conectá tu Google Calendar personal en <b>Ajustes</b>. Después sumás el del laburo desde ahí.');
+    return;
+  }
+  if (!c.work) {
+    help('<p style="margin:0">Para ver tu agenda del laburo sin conectar la cuenta laboral:</p><ol>' +
+      '<li>En el Calendar del laburo, abrí la configuración de tu calendario y compartilo con <b>' + c.email.replace(/[<>&]/g, '') + '</b> (con "Ver todos los detalles" si te deja; si no, solo vas a ver "Ocupado").</li>' +
+      '<li>Aceptá la invitación que te llega a ese Gmail.</li>' +
+      '<li>Volvé acá, tocá <b>Elegir calendario</b> y elegilo en "Calendario laboral".</li></ol>');
+    return;
+  }
+  if (c.day !== today() || !c.workEvents) { help('Tocá <b>Actualizar</b> para traer tu agenda laboral.'); return; }
+  const evs = c.workEvents;
+  const w = workToday();
+  $('workMeta').textContent = w.left ? w.left + (w.left === 1 ? ' pendiente hoy' : ' pendientes hoy') : '';
+  if (!evs.length) { help('Nada agendado en los próximos 7 días.'); return; }
+  const fmt = new Intl.DateTimeFormat('es-AR', { weekday: 'long', day: 'numeric', month: 'short' });
+  const tm = new Date(); tm.setDate(tm.getDate() + 1);
+  const days = [...new Set(evs.map((ev) => ev.d))];
+  if (!days.includes(today())) days.unshift(today());
+  const now = Date.now();
+  days.forEach((d) => {
+    const label = d === today() ? 'Hoy' : d === ymd(tm) ? 'Mañana' : fmt.format(new Date(d + 'T12:00'));
+    box.append(el('div', 'work-day', label.charAt(0).toUpperCase() + label.slice(1)));
+    const list = evs.filter((ev) => ev.d === d);
+    if (!list.length) { box.append(el('p', 'agenda-empty', 'Nada más por hoy.')); return; }
+    const ul = el('ul', 'agenda');
+    list.forEach((ev) => {
+      const li = el(ev.link ? 'a' : 'li', 'ev');
+      if (ev.link) { li.href = ev.link; li.target = '_blank'; li.rel = 'noopener'; }
+      const st = new Date(ev.s).getTime(), en = ev.e ? new Date(ev.e).getTime() : st;
+      if (!ev.all && en < now) li.classList.add('past');
+      if (!ev.all && st <= now && now < en) li.classList.add('now');
+      li.append(el('span', 'ev-time', ev.all ? 'Todo el día' : hm(new Date(ev.s))), el('span', 'ev-text', ev.t));
+      if (ev.link) { const x = el('li'); x.append(li); ul.append(x); } else ul.append(li);
+    });
+    box.append(ul);
+  });
+}
+
 function drawAgenda(nl) {
   const c = meta.cal;
   if (!c || !c.email) return;
