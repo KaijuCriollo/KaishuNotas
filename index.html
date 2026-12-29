@@ -7,8 +7,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Kaishu">
-<title>Kaishu</title>
+<meta name="apple-mobile-web-app-title" content="KNotas">
+<title>KNotas</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -19,32 +19,34 @@
 <script src="firebase-config.js"></script>
 </head>
 <body>
-<div class="bg" id="bg"></div>
+<div class="bg is-default" id="bg"></div>
 <div class="shade" id="shade"></div>
+<div class="tint" aria-hidden="true"></div>
 <div class="grid" aria-hidden="true"></div>
 
 <div class="app">
   <header class="top">
-    <div class="core" aria-hidden="true">
+    <button class="core" id="coreBtn" type="button" aria-pressed="false" aria-label="Activar el Modo Kaishu Chambeador">
       <svg viewBox="0 0 120 120">
         <g class="spin">
-          <circle cx="60" cy="60" r="56" fill="none" stroke="#5BE7FF" stroke-opacity=".35" stroke-width="1"></circle>
-          <circle cx="60" cy="60" r="52" fill="none" stroke="#5BE7FF" stroke-opacity=".55" stroke-width="3" stroke-dasharray="1 5.8"></circle>
+          <circle cx="60" cy="60" r="56" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-width="1"></circle>
+          <circle cx="60" cy="60" r="52" fill="none" stroke="currentColor" stroke-opacity=".55" stroke-width="3" stroke-dasharray="1 5.8"></circle>
         </g>
-        <circle cx="60" cy="60" r="45" fill="none" stroke="#17405A" stroke-width="5"></circle>
-        <circle class="arc" id="arc" cx="60" cy="60" r="45" fill="none" stroke="#5BE7FF" stroke-width="5" stroke-linecap="butt" transform="rotate(-90 60 60)" stroke-dasharray="282.74" stroke-dashoffset="282.74" style="filter:drop-shadow(0 0 4px #5BE7FF)"></circle>
+        <circle class="trk" cx="60" cy="60" r="45" fill="none" stroke-width="5"></circle>
+        <circle class="arc" id="arc" cx="60" cy="60" r="45" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="butt" transform="rotate(-90 60 60)" stroke-dasharray="282.74" stroke-dashoffset="282.74"></circle>
         <g class="spin-r">
-          <circle cx="60" cy="60" r="37" fill="none" stroke="#5BE7FF" stroke-opacity=".4" stroke-width="1" stroke-dasharray="18 8 4 8"></circle>
+          <circle class="arc2" cx="60" cy="60" r="37" fill="none" stroke-opacity=".6" stroke-width="1.2" stroke-dasharray="18 8 4 8"></circle>
         </g>
-        <circle cx="60" cy="60" r="31" fill="rgba(91,231,255,.06)" stroke="#5BE7FF" stroke-opacity=".25"></circle>
+        <circle cx="60" cy="60" r="31" fill="currentColor" fill-opacity=".06" stroke="currentColor" stroke-opacity=".25"></circle>
       </svg>
       <div class="core-num"><strong id="coreNum">0</strong><span id="coreLbl">pendientes</span></div>
-    </div>
+    </button>
 
     <div class="status">
       <div class="status-head">
         <div>
-          <h1 class="brand">KAISHU</h1>
+          <h1 class="brand" id="brand">KAISHU</h1>
+          <div class="mode-tag" title="Modo Kaishu Chambeador">MKC</div>
           <div class="date" id="date"></div>
         </div>
         <button class="icon-btn" id="openSettings" type="button" aria-label="Ajustes">
@@ -136,7 +138,7 @@
 <!-- Ingreso -->
 <div class="gate" id="gate" hidden>
   <div class="panel">
-    <h2>KAISHU</h2>
+    <h2>KNotas</h2>
     <p>Entrá con tu cuenta de Google para sincronizar tus notas entre la PC y el celu. Solo vos vas a poder verlas.</p>
     <button class="btn primary" type="button" id="loginBtn">Entrar con Google</button>
     <p id="gateMsg" role="status"></p>
@@ -164,6 +166,19 @@
       <span class="lbl" style="margin-top:12px">Estado</span>
       <div class="seg" id="edStatus" role="group" aria-label="Estado del proyecto"></div>
     </div>
+    <div>
+      <span class="lbl">Ámbito</span>
+      <div class="seg" id="edArea" role="group" aria-label="Ámbito"></div>
+    </div>
+    <div id="edCommentsBox">
+      <span class="lbl">Comentarios</span>
+      <ul class="comments" id="edComments"></ul>
+      <div class="comment-add">
+        <label class="sr" for="edComment">Nuevo comentario</label>
+        <input class="field" id="edComment" placeholder="Agregar un comentario…" maxlength="500" style="flex:1">
+        <button class="go" type="button" id="edCommentAdd" aria-label="Agregar comentario"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button>
+      </div>
+    </div>
     <div class="btns">
       <a class="btn" id="edCal" target="_blank" rel="noopener">Agendar en Calendar</a>
     </div>
@@ -190,6 +205,11 @@
   <div class="sheet">
     <h3 id="stTitle">Ajustes</h3>
     <div>
+      <label class="lbl" for="nameInput">Tu nombre (se muestra arriba)</label>
+      <input class="field" id="nameInput" maxlength="24" placeholder="Ej: Alexis" style="width:100%">
+    </div>
+    <hr class="sep">
+    <div>
       <span class="lbl">Notificaciones en este dispositivo</span>
       <p id="pushState" style="margin-bottom:8px"></p>
       <button class="btn" type="button" id="pushBtn">Activar notificaciones</button>
@@ -200,7 +220,7 @@
       <div class="preview" id="preview"><div class="pshade" id="pshade"></div><span id="previewTxt" style="position:relative">Sin imagen</span></div>
       <div class="btns" style="margin-top:10px">
         <button class="btn" type="button" id="pickBtn">Elegir imagen</button>
-        <button class="btn" type="button" id="removeBg">Quitar</button>
+        <button class="btn" type="button" id="removeBg">Usar el fondo original</button>
       </div>
     </div>
     <div>

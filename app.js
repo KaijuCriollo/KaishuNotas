@@ -61,6 +61,26 @@ let meta = {};
 let backend = null;
 let user = null;
 let pushOn = false;
+let mkc = ls.get('kaishu2.mkc', '0') === '1';
+const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let typedGreeting = false, typing = null;
+function typeGreeting(text) {
+  if (typing === text) return;
+  typing = text;
+  const b = $('brand');
+  if (calm()) { b.textContent = text; typedGreeting = true; return; }
+  let i = 0;
+  b.classList.add('typing');
+  const step = () => {
+    if (typing !== text) return;
+    b.textContent = text.slice(0, ++i);
+    if (i < text.length) setTimeout(step, 55);
+    else { b.classList.remove('typing'); typedGreeting = true; }
+  };
+  step();
+}
+const curArea = () => (mkc ? 'laboral' : 'personal');
+const inArea = (i) => (i.area || 'personal') === curArea();
 
 /* Calcula cuándo debe salir la notificación push (la lee la tarea de GitHub). */
 function computeNotify(it) {
@@ -210,8 +230,12 @@ function draw() {
   $('date').textContent = s.charAt(0).toUpperCase() + s.slice(1);
 
   const all = [...items.values()];
-  const notas = all.filter((i) => i.kind === 'nota');
-  const proys = all.filter((i) => i.kind === 'proyecto');
+  const notas = all.filter((i) => i.kind === 'nota' && inArea(i));
+  const proys = all.filter((i) => i.kind === 'proyecto' && inArea(i));
+  const name = (meta.name || ls.get('kaishu2.name', '') || 'Kaishu').trim();
+  const greet = 'Hola, ' + name;
+  if (typedGreeting) $('brand').textContent = greet;
+  else typeGreeting(greet);
   const pending = notas.filter((i) => !i.doneOn);
   const over = pending.filter((i) => i.due && i.due < now).sort((a, b) => a.due - b.due);
   const rest = pending.filter((i) => !(i.due && i.due < now));
@@ -266,7 +290,7 @@ function draw() {
   const f = ls.get('kaishu2.filter', 'activos');
   const fl = $('filters');
   fl.replaceChildren();
-  [['activos', 'Activos'], ...STATUS].forEach(([k, n]) => {
+  [['activos', 'Activos'], ...STATUS, ['todos', 'Todos']].forEach(([k, n]) => {
     const b = el('button', 'filter', n);
     b.type = 'button';
     b.setAttribute('aria-pressed', String(f === k));
@@ -274,7 +298,7 @@ function draw() {
     fl.append(b);
   });
   const order = { marcha: 0, idea: 1, pausa: 2, hecho: 3 };
-  const shown = proys.filter((p) => f === 'activos' ? p.status !== 'hecho' : (p.status || 'idea') === f)
+  const shown = proys.filter((p) => f === 'todos' ? true : f === 'activos' ? p.status !== 'hecho' : (p.status || 'idea') === f)
     .sort((a, b) => order[a.status || 'idea'] - order[b.status || 'idea'] || (b.updatedAt || 0) - (a.updatedAt || 0));
   $('proyMeta').textContent = proys.length ? proys.filter((p) => p.status !== 'hecho').length + ' activos' : '';
   const pl = $('proyList');
@@ -286,8 +310,12 @@ function draw() {
     b.append(el('h3', null, p.text));
     if (p.body) b.append(el('p', null, p.body));
     const sub = el('div', 'row-sub');
-    sub.append(chip(statusName(p.status), p.status === 'marcha' ? 'cy' : p.status === 'pausa' ? 'amber' : ''), el('span', null, 'anotado ' + ago(p.createdAt)));
+    const cms = p.comments || [];
+    sub.append(chip(statusName(p.status), p.status === 'marcha' ? 'cy' : p.status === 'pausa' ? 'amber' : ''));
+    if (cms.length) sub.append(chip(cms.length + (cms.length === 1 ? ' comentario' : ' comentarios'), ''));
+    sub.append(el('span', null, 'anotado ' + ago(p.createdAt)));
     b.append(sub);
+    if (cms.length) b.append(el('p', 'last', cms[cms.length - 1].t));
     b.addEventListener('click', () => openEditor(p.id));
     pl.append(b);
   });
@@ -306,7 +334,7 @@ function notaRow(i, kind, t) {
   const tick = el('button', 'tick' + (kind === 'done' ? ' on' : ''));
   tick.type = 'button';
   tick.setAttribute('aria-label', (kind === 'done' ? 'Desmarcar: ' : 'Marcar como hecha: ') + i.text);
-  tick.addEventListener('click', () => toggle(i.id));
+  tick.addEventListener('click', () => toggle(i.id, tick));
   const main = el('button', 'row-main');
   main.type = 'button';
   main.setAttribute('aria-label', 'Editar: ' + i.text);
@@ -327,9 +355,15 @@ function notaRow(i, kind, t) {
   return li;
 }
 
-function toggle(id) {
+function toggle(id, btn) {
   const it = items.get(id);
   if (!it) return;
+  if (!it.doneOn && btn && !calm()) {
+    btn.classList.add('burst');
+    btn.closest('.row')?.classList.add('flash');
+    setTimeout(() => toggle(id), 380);
+    return;
+  }
   if (it.doneOn) saveItem(id, { doneOn: null, doneAt: null });
   else { saveItem(id, { doneOn: today(), doneAt: Date.now() }); if (navigator.vibrate) navigator.vibrate(12); }
 }
@@ -355,7 +389,7 @@ $('notaForm').addEventListener('submit', (e) => {
   if (!text) return;
   const open = $('dueRow').classList.contains('open');
   const due = open ? fromLocalInput($('notaDue').value) : null;
-  addItem({ kind: 'nota', text, due, remind: due ? $('notaRemind').value : '' });
+  addItem({ kind: 'nota', area: curArea(), text, due, remind: due ? $('notaRemind').value : '' });
   $('notaText').value = '';
   if (open) { $('dueRow').classList.remove('open'); $('dueToggle').setAttribute('aria-pressed', 'false'); $('notaDue').value = ''; }
   $('notaText').focus();
@@ -364,7 +398,7 @@ $('proyForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const text = $('proyText').value.trim();
   if (!text) return;
-  addItem({ kind: 'proyecto', text, body: '', status: 'idea' });
+  addItem({ kind: 'proyecto', area: curArea(), text, body: '', status: 'idea', comments: [] });
   $('proyText').value = '';
   const f = ls.get('kaishu2.filter', 'activos');
   if (f !== 'activos' && f !== 'idea') ls.set('kaishu2.filter', 'activos');
@@ -373,7 +407,7 @@ $('proyForm').addEventListener('submit', (e) => {
 
 /* ---------- Editor ---------- */
 const ed = $('editor');
-let edId = null, edStatus = 'idea';
+let edId = null, edStatus = 'idea', edArea = 'personal';
 function calUrl(text, due) {
   const f = (ms) => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
   const p = new URLSearchParams({ action: 'TEMPLATE', text, dates: f(due) + '/' + f(due + 30 * 60000), details: 'Recordatorio de Kaishu' });
@@ -404,6 +438,44 @@ function drawStatus() {
     return b;
   }));
 }
+function drawArea() {
+  $('edArea').replaceChildren(...[['personal', 'Personal'], ['laboral', 'Laboral (MKC)']].map(([k, n]) => {
+    const b = el('button', 'filter', n);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(edArea === k));
+    b.addEventListener('click', () => { edArea = k; drawArea(); });
+    return b;
+  }));
+}
+const fmtWhen = new Intl.DateTimeFormat('es-AR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+function drawComments() {
+  const it = items.get(edId);
+  const list = (it && it.comments) || [];
+  const ul = $('edComments');
+  ul.replaceChildren();
+  if (!list.length) { ul.append(el('li', null, 'Todavía no hay comentarios.')); ul.firstChild.style.borderLeftColor = 'var(--line-2)'; return; }
+  list.slice().reverse().forEach((c) => {
+    const li = el('li');
+    const del = el('button', 'del'); del.type = 'button'; del.setAttribute('aria-label', 'Borrar comentario');
+    del.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>';
+    del.addEventListener('click', () => askConfirm([{ title: '¿Borrar este comentario?', txt: c.t.slice(0, 120), no: 'Cancelar', yes: 'Borrar' }], () => {
+      const cur = (items.get(edId).comments || []).filter((x) => !(x.at === c.at && x.t === c.t));
+      saveItem(edId, { comments: cur }); drawComments();
+    }));
+    li.append(del, el('span', 'when', fmtWhen.format(new Date(c.at))), el('span', 'txt', c.t));
+    ul.append(li);
+  });
+}
+function addComment() {
+  const t = $('edComment').value.trim();
+  if (!t || !items.get(edId)) return;
+  const cur = (items.get(edId).comments || []).concat([{ t, at: Date.now() }]);
+  saveItem(edId, { comments: cur });
+  $('edComment').value = '';
+  drawComments();
+}
+$('edCommentAdd').addEventListener('click', addComment);
+$('edComment').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addComment(); } });
 function openEditor(id) {
   const it = items.get(id);
   if (!it) return;
@@ -411,6 +483,10 @@ function openEditor(id) {
   const nota = it.kind === 'nota';
   $('edNota').hidden = !nota;
   $('edProy').hidden = nota;
+  $('edCommentsBox').hidden = nota;
+  edArea = it.area || 'personal';
+  drawArea();
+  if (!nota) drawComments();
   $('edTitle').textContent = nota ? 'Editar nota' : 'Editar proyecto';
   if (nota) {
     $('edText').value = it.text;
@@ -435,14 +511,14 @@ $('edSave').addEventListener('click', () => {
     const text = $('edText').value.trim();
     if (!text) return toast('La nota no puede quedar vacía');
     const due = fromLocalInput($('edDue').value);
-    saveItem(edId, { text, due, remind: due ? $('edRemind').value : '' });
+    saveItem(edId, { text, due, remind: due ? $('edRemind').value : '', area: edArea });
   } else {
     const text = $('edName').value.trim();
     if (!text) return toast('El proyecto necesita un nombre');
-    saveItem(edId, { text, body: $('edBody').value.trim(), status: edStatus });
+    saveItem(edId, { text, body: $('edBody').value.trim(), status: edStatus, area: edArea });
   }
   ed.close();
-  toast('Guardado');
+  toast(edArea !== curArea() ? (edArea === 'laboral' ? 'Guardado y movido al Modo Kaishu Chambeador' : 'Guardado y movido a lo personal') : 'Guardado');
 });
 $('edDelete').addEventListener('click', () => {
   const it = items.get(edId);
@@ -711,18 +787,18 @@ $('pushBtn').addEventListener('click', async () => {
 /* ---------- Fondo y paneles ---------- */
 function applyBg() {
   const data = ls.get('kaishu.bg', '');
-  const dim = Number(ls.get('kaishu.dim', '45'));
+  const dim = Number(ls.get('kaishu.dim', data ? '45' : '10'));
   const alpha = Number(ls.get('kaishu2.alpha', '55'));
   document.documentElement.style.setProperty('--panel-a', alpha / 100);
   document.body.classList.toggle('has-bg', !!data);
-  $('bg').style.backgroundImage = data ? 'url("' + data + '")' : 'none';
+  $('bg').style.backgroundImage = data ? 'url("' + data + '")' : '';
+  $('bg').classList.toggle('is-default', !data);
   $('shade').style.opacity = dim / 100;
-  $('preview').style.backgroundImage = data ? 'url("' + data + '")' : 'none';
-  $('pshade').style.opacity = data ? dim / 100 : 0;
-  $('previewTxt').hidden = !!data;
+  $('preview').style.backgroundImage = 'url("' + (data || 'bg/hud.webp') + '")';
+  $('pshade').style.opacity = dim / 100;
+  $('previewTxt').hidden = true;
   $('dim').value = dim; $('dimVal').textContent = dim + '%';
   $('alpha').value = alpha; $('alphaVal').textContent = alpha + '%';
-  $('dim').disabled = !data;
   $('removeBg').disabled = !data;
 }
 async function useImage(file) {
@@ -742,7 +818,7 @@ async function useImage(file) {
   finally { URL.revokeObjectURL(url); }
 }
 const stg = $('settings');
-$('openSettings').addEventListener('click', () => { applyBg(); drawPushState(); stg.showModal(); });
+$('openSettings').addEventListener('click', () => { applyBg(); drawPushState(); $('nameInput').value = meta.name || ls.get('kaishu2.name', ''); stg.showModal(); });
 $('closeSettings').addEventListener('click', () => stg.close());
 stg.addEventListener('click', (e) => { if (e.target === stg) stg.close(); });
 $('pickBtn').addEventListener('click', () => $('file').click());
@@ -788,9 +864,43 @@ function afterLogin() {
   initPush();
 }
 
+function applyMode(animate) {
+  document.body.classList.toggle('mkc', mkc);
+  const core = $('coreBtn');
+  core.setAttribute('aria-pressed', String(mkc));
+  core.setAttribute('aria-label', mkc ? 'Salir del Modo Kaishu Chambeador' : 'Activar el Modo Kaishu Chambeador');
+  core.title = mkc ? 'Salir del Modo Kaishu Chambeador' : 'Modo Kaishu Chambeador';
+  document.querySelector('meta[name=theme-color]').setAttribute('content', mkc ? '#0B0304' : '#040A12');
+  $('notaText').placeholder = mkc ? 'Anotar un pendiente laboral…' : 'Anotar un pendiente…';
+  $('proyText').placeholder = mkc ? 'Anotar un proyecto laboral…' : 'Anotar una idea de proyecto…';
+  if (animate) {
+    core.classList.remove('kick'); void core.offsetWidth; core.classList.add('kick');
+    if (!calm()) {
+      const sw = document.createElement('div');
+      sw.className = 'sweep';
+      document.body.append(sw);
+      sw.addEventListener('animationend', () => sw.remove());
+    }
+  }
+  render();
+}
+$('coreBtn').addEventListener('click', () => {
+  mkc = !mkc;
+  ls.set('kaishu2.mkc', mkc ? '1' : '0');
+  applyMode(true);
+  toast(mkc ? 'Modo Kaishu Chambeador activado' : 'Volviste al modo personal');
+});
+$('coreBtn').addEventListener('animationend', () => $('coreBtn').classList.remove('kick'));
+$('nameInput').addEventListener('change', () => {
+  const v = $('nameInput').value.trim().slice(0, 24);
+  ls.set('kaishu2.name', v);
+  if (backend) backend.saveMeta({ name: v });
+  render();
+});
+
 async function boot() {
   applyBg();
-  render();
+  applyMode(false);
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     navigator.serviceWorker.register('sw.js').catch((e) => console.warn('sw', e));
   }
@@ -798,7 +908,7 @@ async function boot() {
   catch (e) { console.error(e); toast('No se pudo conectar con Firebase, uso modo local'); backend = LocalBackend(); }
   backend.start(
     (list) => { items = new Map(list.map((i) => [i.id, i])); render(); },
-    (m) => { meta = m || {}; render(); }
+    (m) => { meta = m || {}; if (meta.name) ls.set('kaishu2.name', meta.name); render(); }
   );
   if (backend.mode === 'local') { migrateLegacy(); drawPushState(); }
   $('loginBtn').addEventListener('click', async () => {
