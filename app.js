@@ -91,7 +91,9 @@ const inArea = (i) => (i.area || 'personal') === curArea();
 /* Calcula cuándo debe salir la notificación push (la lee la tarea de GitHub). */
 function computeNotify(it) {
   if (it.kind !== 'nota' || it.doneOn || !it.due || it.remind === '' || it.remind == null) return null;
-  const t = it.due - Number(it.remind) * 60000;
+  let due = it.due;
+  if (farDue(it)) { const h = new Date(it.due), d = new Date(effCreated(it) + 'T00:00'); d.setHours(h.getHours(), h.getMinutes(), 0, 0); due = d.getTime(); }
+  const t = due - Number(it.remind) * 60000;
   if (it.notifiedFor === t) return null;
   if (t < Date.now() - 6 * 3600e3) return null;
   return t;
@@ -385,6 +387,7 @@ function goPanel(idx, id) {
 $('gProy').addEventListener('click', () => goPanel(1, 'p-proy'));
 $('gMail').addEventListener('click', () => goPanel(2, 'p-mail'));
 
+const openBodies = new Set();
 function notaRow(i, kind, t) {
   const li = el('li', 'row' + (kind === 'done' ? ' is-done' : ''));
   const tick = el('button', 'tick' + (kind === 'done' ? ' on' : ''));
@@ -396,7 +399,8 @@ function notaRow(i, kind, t) {
   main.setAttribute('aria-label', 'Editar: ' + i.text);
   main.append(el('span', 'row-text', i.text));
   const sub = el('span', 'row-sub');
-  if (i.due && kind !== 'done') {
+  const until = untilOf(i);
+  if (i.due && kind !== 'done' && !farDue(i)) {
     const soon = i.due - Date.now() < 86400000;
     sub.append(chip(dueLabel(i.due), i.due < Date.now() ? 'red' : soon ? 'amber' : 'cy'));
   }
@@ -406,11 +410,33 @@ function notaRow(i, kind, t) {
   }
   if (kind === 'sched') sub.append(chip('aparece ' + dayFmt.format(new Date(i.start + 'T12:00')).replace(/\./g, ''), 'cy'));
   if (i.repeat && kind !== 'done') sub.append(chip('↻ ' + repeatName(i.repeat), ''));
+  if (until && kind !== 'done') sub.append(chip('hasta ' + dayFmt.format(new Date(until + 'T12:00')).replace(/\./g, ''), ''));
   if (i.remind !== '' && i.remind != null && i.due && kind !== 'done') sub.append(chip('aviso', ''));
   if (i.calEventId && kind !== 'done') sub.append(chip('en agenda', 'cy'));
   if (sub.childNodes.length) main.append(sub);
   main.addEventListener('click', () => openEditor(i.id));
   li.append(tick, main);
+  const body = (i.body || '').trim();
+  let bodyBox = null;
+  if (body) {
+    // Detalle plegado: se despliega con la flechita y queda abierto mientras uses la app
+    const mb = el('button', 'row-more');
+    mb.type = 'button';
+    const open = openBodies.has(i.id);
+    mb.setAttribute('aria-expanded', String(open));
+    mb.setAttribute('aria-label', (open ? 'Ocultar' : 'Ver') + ' el detalle de: ' + i.text);
+    mb.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>';
+    bodyBox = el('div', 'row-body', body);
+    bodyBox.hidden = !open;
+    mb.addEventListener('click', () => {
+      const now = bodyBox.hidden;
+      bodyBox.hidden = !now;
+      if (now) openBodies.add(i.id); else openBodies.delete(i.id);
+      mb.setAttribute('aria-expanded', String(now));
+      mb.setAttribute('aria-label', (now ? 'Ocultar' : 'Ver') + ' el detalle de: ' + i.text);
+    });
+    li.append(mb);
+  }
   if (okLink(i.link)) {
     const a = el('a', 'row-link');
     a.href = i.link; a.target = '_blank'; a.rel = 'noopener';
@@ -418,6 +444,7 @@ function notaRow(i, kind, t) {
     a.innerHTML = LINK_SVG;
     li.append(a);
   }
+  if (bodyBox) li.append(bodyBox);
   return li;
 }
 
@@ -435,19 +462,31 @@ function addPeriod(ms, code, repDay) {
   return d.getTime();
 }
 const PERIOD_DAYS = { d1: 1, w1: 7, w2: 14, m1: 28, y1: 365 };
+// Una fecha límite más lejana que el período (ej. "todos los días" con fecha el 12/1) se toma como "repetir hasta"
+function farDue(it) { return !!(it.repeat && it.due && daysBetween(effCreated(it), ymd(new Date(it.due))) > (PERIOD_DAYS[it.repeat] || 1)); }
+function untilOf(it) { return it.repeat ? (it.until || (farDue(it) ? ymd(new Date(it.due)) : null)) : null; }
 function nextOccurrence(it) {
   const hasDue = !!it.due;
-  const base = hasDue ? it.due : new Date(effCreated(it) + 'T09:00').getTime();
+  const far = farDue(it);
+  const until = untilOf(it);
+  let base = hasDue ? it.due : new Date(effCreated(it) + 'T09:00').getTime();
+  if (far) {
+    // La fecha era el final de la repetición: se repite desde el día de la nota, a la misma hora
+    const h = new Date(it.due), b = new Date(effCreated(it) + 'T00:00');
+    b.setHours(h.getHours(), h.getMinutes(), 0, 0);
+    base = b.getTime();
+  }
   const repDay = it.repDay || new Date(base).getDate();
   // Cuántos días antes del vencimiento aparece (se copia de la nota original)
-  const lead = it.leadDays ?? (hasDue ? Math.max(0, daysBetween(effCreated(it), ymd(new Date(it.due)))) : 0);
+  const lead = far ? 0 : it.leadDays ?? (hasDue ? Math.max(0, daysBetween(effCreated(it), ymd(new Date(it.due)))) : 0);
   const leadDays = Math.min(lead, Math.max(0, (PERIOD_DAYS[it.repeat] || 1) - 1), 60);
   const tomorrow = new Date(); tomorrow.setHours(0, 0, 0, 0); tomorrow.setDate(tomorrow.getDate() + 1);
   let next = addPeriod(base, it.repeat, repDay);
   let guard = 0;
-  while ((hasDue ? next <= Date.now() : next < tomorrow.getTime()) && guard++ < 1000) next = addPeriod(next, it.repeat, repDay);
+  while ((hasDue ? next <= Date.now() || ymd(new Date(next)) <= today() : next < tomorrow.getTime()) && guard++ < 1000) next = addPeriod(next, it.repeat, repDay);
+  if (until && ymd(new Date(next)) > until) return null;
   const start = ymd(new Date(next - leadDays * 86400000));
-  return { due: hasDue ? next : null, start: start < today() ? today() : start, repDay, leadDays };
+  return { due: hasDue ? next : null, start: start < today() ? today() : start, repDay, leadDays, until };
 }
 
 function descendants(id) {
@@ -481,12 +520,13 @@ function toggle(id, btn) {
     // Una tarea nunca genera dos "próximas": si ya hay una pendiente, se reutiliza
     const prev = descendants(id).find((x) => !x.doneOn);
     let spawnedId = prev ? prev.id : null;
-    if (it.repeat && !prev) {
-      const nx = nextOccurrence(it);
-      spawnedId = addItem({ kind: 'nota', area: it.area || 'personal', text: it.text, link: it.link || '', due: nx.due, remind: nx.due ? (it.remind ?? '') : '',
-        repeat: it.repeat, repDay: nx.repDay, leadDays: nx.leadDays, start: nx.start, created: nx.start, spawnedFrom: id });
+    const nx = it.repeat && !prev ? nextOccurrence(it) : null;
+    if (nx) {
+      spawnedId = addItem({ kind: 'nota', area: it.area || 'personal', text: it.text, body: it.body || '', link: it.link || '', due: nx.due, remind: nx.due ? (it.remind ?? '') : '',
+        repeat: it.repeat, repDay: nx.repDay, leadDays: nx.leadDays, until: nx.until || null, start: nx.start, created: nx.start, spawnedFrom: id });
     }
     saveItem(id, { doneOn: today(), doneAt: Date.now(), spawnedId });
+    if (it.repeat && !prev && !nx) toast('Era la última repetición');
     if (spawnedId && !prev) toast('Vuelve ' + dayFmt.format(new Date(items.get(spawnedId).start + 'T12:00')).replace(/\./g, ''));
     if (navigator.vibrate) navigator.vibrate(12);
   }
@@ -503,6 +543,7 @@ function fillRepeat(sel, val) {
   sel.value = val;
 }
 fillRepeat($('notaRepeat'), '');
+$('notaRepeat').addEventListener('change', (e) => { $('notaUntilBox').hidden = !e.target.value; });
 $('dueToggle').addEventListener('click', () => {
   const open = !$('dueRow').classList.contains('open');
   $('dueRow').classList.toggle('open', open);
@@ -519,7 +560,9 @@ $('notaForm').addEventListener('submit', (e) => {
   const open = $('dueRow').classList.contains('open');
   const due = open ? fromLocalInput($('notaDue').value) : null;
   const repeat = open ? $('notaRepeat').value : '';
-  addItem({ kind: 'nota', area: curArea(), text, due, remind: due ? $('notaRemind').value : '', repeat });
+  const until = repeat && $('notaUntil').value ? $('notaUntil').value : null;
+  addItem({ kind: 'nota', area: curArea(), text, due, remind: due ? $('notaRemind').value : '', repeat, until });
+  $('notaUntil').value = ''; $('notaUntilBox').hidden = true;
   $('notaText').value = '';
   if (open) { $('dueRow').classList.remove('open'); $('dueToggle').setAttribute('aria-pressed', 'false'); $('notaDue').value = ''; $('notaRepeat').value = ''; }
   $('notaText').focus();
@@ -629,6 +672,9 @@ function openEditor(id) {
     fillRemind($('edRemind'), it.remind ?? '');
     $('edRepeat').value = it.repeat || '';
     $('edStart').value = it.start || '';
+    $('edNotaBody').value = it.body || '';
+    $('edUntil').value = untilOf(it) || '';
+    $('edUntilBox').hidden = !it.repeat;
   } else {
     $('edName').value = it.text;
     $('edBody').value = it.body || '';
@@ -640,6 +686,7 @@ function openEditor(id) {
 }
 ['edDue', 'edRemind', 'edText', 'edLink'].forEach((k) => $(k).addEventListener('input', updateCal));
 fillRepeat($('edRepeat'), '');
+$('edRepeat').addEventListener('change', (e) => { $('edUntilBox').hidden = !e.target.value; });
 $('edCal').addEventListener('click', () => {
   const it = items.get(edId);
   const due = fromLocalInput($('edDue').value);
@@ -658,7 +705,7 @@ $('edSave').addEventListener('click', () => {
     const text = $('edText').value.trim();
     if (!text) return toast('La nota no puede quedar vacía');
     const due = fromLocalInput($('edDue').value);
-    saveItem(edId, { text, due, remind: due ? $('edRemind').value : '', area: edArea, repeat: $('edRepeat').value, start: $('edStart').value || null, link: normLink($('edLink').value) });
+    saveItem(edId, { text, body: $('edNotaBody').value.trim(), due, remind: due ? $('edRemind').value : '', area: edArea, repeat: $('edRepeat').value, start: $('edStart').value || null, until: ($('edRepeat').value && $('edUntil').value) || null, link: normLink($('edLink').value) });
   } else {
     const text = $('edName').value.trim();
     if (!text) return toast('El proyecto necesita un nombre');

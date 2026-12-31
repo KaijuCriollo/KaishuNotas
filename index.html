@@ -138,6 +138,7 @@
             <select class="field" id="notaRemind"></select>
             <label class="sr" for="notaRepeat">Repetir</label>
             <select class="field" id="notaRepeat"></select>
+            <label class="until-lbl" id="notaUntilBox" hidden>Repetir hasta <input class="field" type="date" id="notaUntil"></label>
           </div>
         </form>
       </div>
@@ -216,8 +217,10 @@
   <form class="sheet" id="edForm" method="dialog">
     <h3 id="edTitle"></h3>
     <div id="edNota">
-      <label class="lbl" for="edText">Nota</label>
+      <label class="lbl" for="edText">Título</label>
       <input class="field" id="edText" maxlength="240" style="width:100%">
+      <label class="lbl" for="edNotaBody" style="margin-top:12px">Detalle (se ve plegado debajo del título)</label>
+      <textarea class="field" id="edNotaBody" rows="4" style="width:100%" placeholder="Pasos, datos, a quién avisar…"></textarea>
       <div class="two" style="margin-top:12px">
         <div><label class="lbl" for="edDue">Fecha límite</label><input class="field" type="datetime-local" id="edDue" style="width:100%"></div>
         <div><label class="lbl" for="edRemind">Aviso</label><select class="field" id="edRemind" style="width:100%"></select></div>
@@ -225,6 +228,10 @@
       <div class="two" style="margin-top:12px">
         <div><label class="lbl" for="edRepeat">Repetir</label><select class="field" id="edRepeat" style="width:100%"></select></div>
         <div><label class="lbl" for="edStart">Aparece desde</label><input class="field" type="date" id="edStart" style="width:100%"></div>
+      </div>
+      <div class="two" id="edUntilBox" style="margin-top:12px" hidden>
+        <div><label class="lbl" for="edUntil">Repetir hasta</label><input class="field" type="date" id="edUntil" style="width:100%"></div>
+        <div></div>
       </div>
       <p id="edPushHint" style="margin-top:8px;font-size:13px"></p>
     </div>
