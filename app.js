@@ -52,7 +52,7 @@ function ago(ms) {
 }
 
 const REMIND = [['', 'Sin aviso'], ['0', 'Al vencer'], ['15', '15 min antes'], ['60', '1 hora antes'], ['1440', '1 día antes']];
-const REPEAT = [['', 'No se repite'], ['d1', 'Todos los días'], ['w1', 'Cada semana'], ['w2', 'Cada 2 semanas'], ['m1', 'Cada mes'], ['y1', 'Cada año']];
+const REPEAT = [['', 'No se repite'], ['d1', 'Todos los días'], ['wd', 'De lunes a viernes'], ['w1', 'Cada semana'], ['w2', 'Cada 2 semanas'], ['m1', 'Cada mes'], ['y1', 'Cada año']];
 const repeatName = (c) => (REPEAT.find((x) => x[0] === c) || ['', ''])[1].toLowerCase();
 const LINK_SVG = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"></path><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"></path></svg>';
 const okLink = (u) => typeof u === 'string' && /^https?:\/\//i.test(u);
@@ -70,6 +70,51 @@ let pushOn = false;
 let mkc = ls.get('kaishu2.mkc', '0') === '1';
 const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 let typedGreeting = false, typing = null;
+// En la compu saluda como Jarvis: según la hora y con nombre y apellido. En el celu, corto para que entre.
+matchMedia('(min-width: 1000px)').addEventListener('change', () => { if (typeof render === 'function') render(); });
+function greeting(name, small) {
+  const parts = name.split(/\s+/).filter(Boolean);
+  const first = parts[0] || name, last = parts.length > 1 ? parts[parts.length - 1] : '';
+  // Modo personal: nombre y apellido. MKC: "Sr." y el apellido, como Jarvis
+  const who = mkc && last ? 'Sr. ' + last : small || !last ? first : first + ' ' + last;
+  if (small) return mkc && last ? who : 'Hola, ' + who;
+  const h = new Date().getHours();
+  const hi = h >= 6 && h < 12 ? 'Buenos días' : h >= 12 && h < 20 ? 'Buenas tardes' : 'Buenas noches';
+  return hi + ', ' + who;
+}
+// Achica la letra del saludo lo justo para que el nombre entre completo (sin "…")
+function fitBrand(text) {
+  const b = $('brand');
+  b.style.fontSize = '';
+  if (!text.includes(' ', 6) || !matchMedia('(min-width: 1000px)').matches) return true;
+  const keep = b.textContent;
+  b.textContent = text;
+  let size = parseFloat(getComputedStyle(b).fontSize);
+  while (b.scrollWidth > b.clientWidth + 1 && size > 20) { size -= 1; b.style.fontSize = size + 'px'; }
+  const fits = b.scrollWidth <= b.clientWidth + 1;
+  b.textContent = keep;
+  return fits;
+}
+let fittedFor = '', fitW = 0, fitText = '', shortGreet = '';
+function setGreeting(text) {
+  const key = text + '|' + innerWidth;
+  fitText = text;
+  if (fittedFor !== key) {
+    fittedFor = key;
+    // Si ni achicando entra (ventana muy angosta), se saca el "Buenas noches" y queda el nombre completo
+    if (!fitBrand(text)) { const short = 'Hola, ' + text.split(', ').slice(1).join(', '); fitBrand(short); shortGreet = short; } else shortGreet = '';
+    fitW = $('brand').clientWidth;
+  }
+  if (shortGreet) text = shortGreet;
+  if (typedGreeting) $('brand').textContent = text;
+  else typeGreeting(text);
+}
+addEventListener('resize', () => { fittedFor = ''; });
+// Si el espacio del saludo cambia (cargan clima y dólar, se agranda la ventana), se vuelve a ajustar
+if ('ResizeObserver' in window) new ResizeObserver(() => {
+  const w = $('brand').clientWidth;
+  if (fitText && Math.abs(w - fitW) > 2) { fitW = w; fittedFor = ''; setGreeting(fitText); }
+}).observe($('brand'));
 function typeGreeting(text) {
   if (typing === text) return;
   typing = text;
@@ -80,11 +125,129 @@ function typeGreeting(text) {
   const step = () => {
     if (typing !== text) return;
     b.textContent = text.slice(0, ++i);
+    if (text[i - 1] !== ' ') sfx('type');
     if (i < text.length) setTimeout(step, 55);
     else { b.classList.remove('typing'); typedGreeting = true; }
   };
   step();
 }
+/* ---------- Sonidos de interfaz (sintetizados, sin archivos) ---------- */
+let audioCtx = null;
+const sfxOn = () => ls.get('kaishu2.sfx', '1') === '1';
+function audio() {
+  if (!audioCtx) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null; audioCtx = new C(); }
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+// El navegador no deja sonar nada hasta que tocás algo: el primer toque "enciende" el audio
+addEventListener('pointerdown', () => { if (sfxOn()) audio(); }, { capture: true });
+function tone(f1, f2, dur, type, vol, delay, cut) {
+  const a = audioCtx;
+  if (!a || a.state !== 'running') return;
+  const t = a.currentTime + (delay || 0);
+  const o = a.createOscillator(), g = a.createGain();
+  o.type = type || 'sine';
+  o.frequency.setValueAtTime(f1, t);
+  if (f2 !== f1) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  let node = o;
+  if (cut) { const f = a.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; o.connect(f); node = f; }
+  node.connect(g).connect(a.destination);
+  o.start(t); o.stop(t + dur + 0.03);
+}
+function hiss(dur, vol, freq, delay) {
+  const a = audioCtx;
+  if (!a || a.state !== 'running') return;
+  const t = a.currentTime + (delay || 0);
+  const buf = a.createBuffer(1, Math.ceil(a.sampleRate * dur), a.sampleRate);
+  const ch = buf.getChannelData(0);
+  for (let i = 0; i < ch.length; i++) ch[i] = (Math.random() * 2 - 1) * (Math.random() < 0.3 ? 1 : 0.2);
+  const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+  s.buffer = buf; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 0.8;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(f).connect(g).connect(a.destination); s.start(t);
+}
+const SFX = {
+  tick: () => tone(2300, 2300, 0.03, 'sine', 0.02),
+  open: () => tone(900, 1700, 0.07, 'sine', 0.025),
+  type: () => tone(1500 + Math.random() * 600, 1500, 0.018, 'square', 0.006, 0, 3000),
+  add: () => { tone(520, 1040, 0.09, 'sine', 0.04); tone(1560, 1560, 0.05, 'sine', 0.02, 0.08); },
+  done: () => { tone(880, 880, 0.07, 'triangle', 0.05); tone(1320, 1320, 0.11, 'triangle', 0.05, 0.07); },
+  undo: () => { tone(660, 660, 0.06, 'triangle', 0.04); tone(440, 440, 0.09, 'triangle', 0.04, 0.06); },
+  up: () => { tone(90, 720, 0.42, 'sawtooth', 0.03, 0, 1400); tone(1440, 1440, 0.08, 'sine', 0.03, 0.4); tone(2160, 2160, 0.1, 'sine', 0.02, 0.47); },
+  down: () => { tone(720, 80, 0.4, 'sawtooth', 0.028, 0, 1200); },
+  zap: () => { hiss(0.09, 0.06, 3200); hiss(0.06, 0.05, 1400, 0.11); tone(60, 40, 0.15, 'square', 0.02, 0, 400); }
+};
+function sfx(name) {
+  const a = audioCtx;
+  if (!sfxOn() || !a) return;
+  const play = () => { try { SFX[name] && SFX[name](); } catch (e) { /* sin audio */ } };
+  if (a.state === 'running') play();
+  else if (navigator.userActivation && navigator.userActivation.isActive) a.resume().then(play).catch(() => {});
+}
+
+/* ---------- HUD vivo: barrido holográfico y fondo que sigue al mouse ---------- */
+function holoSweep(panel) {
+  if (calm() || document.hidden) return;
+  if (!panel) {
+    const list = [...document.querySelectorAll('.page > .panel')].filter((p) => { const r = p.getBoundingClientRect(); return r.width > 0 && r.left < innerWidth && r.right > 0; });
+    panel = list[Math.floor(Math.random() * list.length)];
+  }
+  if (!panel || panel.querySelector('.holo')) return;
+  const h = document.createElement('div');
+  h.className = 'holo';
+  h.setAttribute('aria-hidden', 'true');
+  panel.append(h);
+  setTimeout(() => h.remove(), 2200);
+}
+(function holoLoop() { setTimeout(() => { holoSweep(); holoLoop(); }, 16000 + Math.random() * 18000); })();
+if (matchMedia('(pointer: fine)').matches) {
+  let tx = 0, ty = 0, cx = 0, cy = 0, raf = 0;
+  const bgEl = document.getElementById('bg');
+  const step = () => {
+    cx += (tx - cx) * 0.07; cy += (ty - cy) * 0.07;
+    bgEl.style.transform = 'translate3d(' + cx.toFixed(2) + 'px,' + cy.toFixed(2) + 'px,0) scale(1.05)';
+    raf = Math.abs(tx - cx) + Math.abs(ty - cy) > 0.05 ? requestAnimationFrame(step) : 0;
+  };
+  addEventListener('pointermove', (e) => {
+    if (calm()) return;
+    tx = (e.clientX / innerWidth - 0.5) * -22; ty = (e.clientY / innerHeight - 0.5) * -14;
+    if (!raf) raf = requestAnimationFrame(step);
+  }, { passive: true });
+}
+
+/* ---------- Consola HUD: los avisos se tipean como en una terminal ---------- */
+function hudLog(msg) {
+  const box = document.getElementById('hudlog');
+  const line = document.createElement('div');
+  line.className = 'hl-line';
+  const now = new Date();
+  const ts = document.createElement('span'); ts.className = 'hl-ts'; ts.textContent = hm(now) + ':' + pad(now.getSeconds());
+  const pr = document.createElement('span'); pr.className = 'hl-pr'; pr.textContent = '›';
+  const tx = document.createElement('span'); tx.className = 'hl-tx';
+  line.append(pr, ts, tx);
+  box.append(line);
+  while (box.children.length > 2) box.firstElementChild.remove();
+  if (calm()) tx.textContent = msg;
+  else {
+    let i = 0;
+    tx.classList.add('typing');
+    const step = () => { tx.textContent = msg.slice(0, ++i); if (i < msg.length) setTimeout(step, 16); else tx.classList.remove('typing'); };
+    step();
+  }
+  setTimeout(() => { line.classList.add('out'); setTimeout(() => line.remove(), 450); }, 4500 + msg.length * 16);
+}
+function drawFx() {
+  const s = sfxOn(), c = ls.get('kaishu2.console', '1') === '1';
+  $('sfxToggle').textContent = s ? 'Sonidos: sí' : 'Sonidos: no';
+  $('conToggle').textContent = c ? 'Avisos: consola' : 'Avisos: cartel';
+  $('fxState').textContent = 'Bips al completar, agregar y cambiar de modo. Los avisos pueden salir tipeados como consola o en el cartel clásico.';
+}
+$('sfxToggle').addEventListener('click', () => { ls.set('kaishu2.sfx', sfxOn() ? '0' : '1'); if (sfxOn()) { audio(); setTimeout(() => sfx('done'), 60); } drawFx(); });
+$('conToggle').addEventListener('click', () => { ls.set('kaishu2.console', ls.get('kaishu2.console', '1') === '1' ? '0' : '1'); drawFx(); toast('Así se ven los avisos ahora'); });
+
 const curArea = () => (mkc ? 'laboral' : 'personal');
 const inArea = (i) => (i.area || 'personal') === curArea();
 
@@ -247,9 +410,8 @@ function draw() {
   const notas = all.filter((i) => i.kind === 'nota' && inArea(i));
   const proys = all.filter((i) => i.kind === 'proyecto' && inArea(i));
   const name = (meta.name || ls.get('kaishu2.name', '') || 'Kaishu').trim();
-  const greet = 'Hola, ' + name.split(/\s+/)[0];
-  if (typedGreeting) $('brand').textContent = greet;
-  else typeGreeting(greet);
+  const greet = greeting(name, small);
+  setGreeting(greet);
   const pendingAll = notas.filter((i) => !i.doneOn);
   const sched = pendingAll.filter((i) => i.start && i.start > t).sort((a, b) => a.start.localeCompare(b.start));
   const pending = pendingAll.filter((i) => !(i.start && i.start > t));
@@ -380,6 +542,7 @@ function goPanel(idx, id) {
   if (window.matchMedia('(min-width: 1000px)').matches) {
     const p = $(id).querySelector('.panel');
     p.classList.remove('ping'); void p.offsetWidth; p.classList.add('ping');
+    sfx('tick');
   } else {
     $('pager').scrollTo({ left: idx * $('pager').clientWidth, behavior: 'smooth' });
   }
@@ -451,6 +614,7 @@ function notaRow(i, kind, t) {
 function addPeriod(ms, code, repDay) {
   const d = new Date(ms);
   if (code === 'd1') d.setDate(d.getDate() + 1);
+  else if (code === 'wd') { d.setDate(d.getDate() + 1); while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1); }
   else if (code === 'w1') d.setDate(d.getDate() + 7);
   else if (code === 'w2') d.setDate(d.getDate() + 14);
   else if (code === 'm1' || code === 'y1') {
@@ -461,9 +625,9 @@ function addPeriod(ms, code, repDay) {
   }
   return d.getTime();
 }
-const PERIOD_DAYS = { d1: 1, w1: 7, w2: 14, m1: 28, y1: 365 };
+const PERIOD_DAYS = { d1: 1, wd: 1, w1: 7, w2: 14, m1: 28, y1: 365 };
 // Una fecha límite más lejana que el período (ej. "todos los días" con fecha el 12/1) se toma como "repetir hasta"
-function farDue(it) { return !!(it.repeat && it.due && daysBetween(effCreated(it), ymd(new Date(it.due))) > (PERIOD_DAYS[it.repeat] || 1)); }
+function farDue(it) { return !!(!it.sv && !it.until && it.repeat && it.due && daysBetween(effCreated(it), ymd(new Date(it.due))) > (PERIOD_DAYS[it.repeat] || 1)); }
 function untilOf(it) { return it.repeat ? (it.until || (farDue(it) ? ymd(new Date(it.due)) : null)) : null; }
 function nextOccurrence(it) {
   const hasDue = !!it.due;
@@ -516,14 +680,16 @@ function toggle(id, btn) {
     // Al desmarcar se deshace toda la cadena: se borran las repeticiones que salieron de esta tarea
     descendants(id).forEach((x) => removeItem(x.id));
     saveItem(id, { doneOn: null, doneAt: null, spawnedId: null });
+    sfx('undo');
   } else {
+    sfx('done');
     // Una tarea nunca genera dos "próximas": si ya hay una pendiente, se reutiliza
     const prev = descendants(id).find((x) => !x.doneOn);
     let spawnedId = prev ? prev.id : null;
     const nx = it.repeat && !prev ? nextOccurrence(it) : null;
     if (nx) {
       spawnedId = addItem({ kind: 'nota', area: it.area || 'personal', text: it.text, body: it.body || '', link: it.link || '', due: nx.due, remind: nx.due ? (it.remind ?? '') : '',
-        repeat: it.repeat, repDay: nx.repDay, leadDays: nx.leadDays, until: nx.until || null, start: nx.start, created: nx.start, spawnedFrom: id });
+        repeat: it.repeat, repDay: nx.repDay, leadDays: nx.leadDays, until: nx.until || null, sv: it.sv || null, start: nx.start, created: nx.start, spawnedFrom: id });
     }
     saveItem(id, { doneOn: today(), doneAt: Date.now(), spawnedId });
     if (it.repeat && !prev && !nx) toast('Era la última repetición');
@@ -537,34 +703,150 @@ function fillRemind(sel, val) {
   sel.replaceChildren(...REMIND.map(([v, n]) => { const o = el('option', null, n); o.value = v; return o; }));
   sel.value = val;
 }
-fillRemind($('notaRemind'), '0');
 function fillRepeat(sel, val) {
   sel.replaceChildren(...REPEAT.map(([v, n]) => { const o = el('option', null, n); o.value = v; return o; }));
   sel.value = val;
 }
-fillRepeat($('notaRepeat'), '');
-$('notaRepeat').addEventListener('change', (e) => { $('notaUntilBox').hidden = !e.target.value; });
+/* ---------- Fecha, repetición y aviso: opciones guiadas + resumen en palabras ---------- */
+const REP_OPTS = [['', 'No'], ['d1', 'Todos los días'], ['wd', 'Lun a vie'], ['w1', 'Cada semana'], ['w2', 'Cada 2 semanas'], ['m1', 'Cada mes'], ['y1', 'Cada año']];
+const REM_OPTS = [['', 'Sin aviso'], ['0', 'A la hora'], ['15', '15 min antes'], ['60', '1 h antes'], ['1440', '1 día antes']];
+const REP_TXT = { d1: 'todos los días', wd: 'de lunes a viernes', w1: 'cada semana', w2: 'cada 2 semanas', m1: 'cada mes', y1: 'cada año' };
+const REM_TXT = { 0: 'a la hora', 15: '15 min antes', 60: '1 hora antes', 1440: '1 día antes' };
+function Sched(root, onChange) {
+  let st;
+  const plusDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return ymd(d); };
+  const defTime = (day) => {
+    if (day !== today()) return '09:00';
+    const d = new Date(); d.setMinutes(0, 0, 0); d.setHours(d.getHours() + 1);
+    return ymd(d) === today() ? hm(d) : '23:59';
+  };
+  const dayTxt = (d) => (d === today() ? 'hoy' : d === plusDays(1) ? 'mañana' : 'el ' + dayFmt.format(new Date(d + 'T12:00')).replace(/\./g, '').replace(',', ''));
+  const chips = (list, key) => list.map(([v, n]) => {
+    const b = el('button', 'filter', n);
+    b.type = 'button'; b.dataset.v = v;
+    b.addEventListener('click', () => { pick(key, v); sync(); });
+    return b;
+  });
+  const mk = (type, label) => { const i = el('input', 'field sc-in'); i.type = type; i.setAttribute('aria-label', label); return i; };
+  const row = (label, ...kids) => { const r = el('div', 'sc-row'); const o = el('div', 'sc-opts'); o.append(...kids); r.append(el('span', 'sc-lbl', label), o); return r; };
+  const dayBtns = chips([['', 'Sin fecha'], ['t', 'Hoy'], ['m', 'Mañana'], ['o', 'Otro día']], 'day');
+  const dateIn = mk('date', 'Elegir el día');
+  const timeIn = mk('time', 'Hora');
+  const repBtns = chips(REP_OPTS, 'repeat');
+  const untilBtns = chips([['', 'Para siempre'], ['1', 'Hasta el día…']], 'untilOn');
+  const untilIn = mk('date', 'Último día que se repite');
+  const remBtns = chips(REM_OPTS, 'remind');
+  const laterBtns = chips([['', 'Desde ya'], ['1', 'Recién ese día']], 'later');
+  const rDay = row('¿Para cuándo?', ...dayBtns, dateIn);
+  const rTime = row('Hora', timeIn);
+  const rRep = row('¿Se repite?', ...repBtns);
+  const rUntil = row('¿Hasta cuándo?', ...untilBtns, untilIn);
+  const rRem = row('Aviso', ...remBtns);
+  const rLater = row('¿Desde cuándo la ves?', ...laterBtns);
+  const sum = el('p', 'sc-sum'), err = el('p', 'sc-err');
+  sum.setAttribute('aria-live', 'polite');
+  root.replaceChildren(rDay, rTime, rRep, rUntil, rRem, rLater, sum, err);
+  dateIn.addEventListener('change', () => { st.day = dateIn.value || ''; if (st.day && !st.time) st.time = defTime(st.day); sync(); });
+  timeIn.addEventListener('input', () => { st.time = timeIn.value; sync(); });
+  untilIn.addEventListener('change', () => { st.until = untilIn.value; sync(); });
+  function pick(key, v) {
+    if (key === 'day') {
+      st.other = v === 'o';
+      st.day = v === 't' ? today() : v === 'm' ? plusDays(1) : v === 'o' ? (st.day && st.day > plusDays(1) ? st.day : plusDays(2)) : '';
+      if (st.day && !st.time) st.time = defTime(st.day);
+      if (v === 'o') setTimeout(() => { try { dateIn.showPicker(); } catch (e) { dateIn.focus(); } }, 0);
+    } else if (key === 'untilOn') {
+      st.untilOn = v === '1';
+      if (st.untilOn && !st.until) setTimeout(() => { try { untilIn.showPicker(); } catch (e) { untilIn.focus(); } }, 0);
+    } else if (key === 'later') st.later = v === '1';
+    else st[key] = v;
+  }
+  function get() {
+    const due = st.day && st.time ? new Date(st.day + 'T' + st.time).getTime() : null;
+    const until = st.repeat && st.untilOn && st.until ? st.until : null;
+    const first = st.day || st.keepStart || today();
+    let error = '';
+    if (st.day && !st.time) error = 'Poné la hora (o elegí "Sin fecha").';
+    else if (st.repeat && st.untilOn && !st.until) error = 'Elegí hasta qué día se repite.';
+    else if (until && until < first) error = 'El último día es anterior al primero: revisá "¿Hasta cuándo?".';
+    const later = !!(st.day && st.day > today() && st.later);
+    return { due, remind: due ? st.remind : '', repeat: st.repeat, until, start: later ? st.day : st.day ? null : st.keepStart || null, leadDays: later ? 0 : null, sv: 2, error };
+  }
+  function summary(g) {
+    const rep = st.repeat;
+    let s;
+    if (!st.day && !rep) s = st.keepStart ? 'Sin fecha límite. Aparece ' + dayTxt(st.keepStart) + '.' : 'Sin fecha: queda como un pendiente común.';
+    else if (!st.day) s = 'Aparece ' + REP_TXT[rep] + ', sin horario, desde ' + dayTxt(st.keepStart && st.keepStart > today() ? st.keepStart : today());
+    else if (!rep) s = 'Vence ' + dayTxt(st.day) + (st.time ? ' a las ' + st.time : '') + '.';
+    else {
+      let extra = '';
+      const dt = new Date(st.day + 'T12:00');
+      if (rep === 'w1' || rep === 'w2') { const w = new Intl.DateTimeFormat('es-AR', { weekday: 'long' }).format(dt); extra = ' (los ' + w.replace(/(sábado|domingo)$/, '$1s') + ')'; }
+      if (rep === 'm1') extra = ' (el día ' + dt.getDate() + ')';
+      if (rep === 'y1') extra = ' (el ' + new Intl.DateTimeFormat('es-AR', { day: 'numeric', month: 'long' }).format(dt) + ')';
+      s = 'Se repite ' + REP_TXT[rep] + extra + (st.time ? ' a las ' + st.time : '') + ', desde ' + dayTxt(st.day);
+    }
+    if (rep) s += g.until ? ' hasta ' + dayTxt(g.until) + '.' : st.untilOn ? '…' : ', sin fecha de fin.';
+    if (g.due && g.remind !== '') s += ' Te aviso ' + REM_TXT[g.remind] + (rep ? ' en cada una' : '') + '.';
+    if (st.day && st.day > today()) s += st.later ? (rep ? ' La primera aparece ese día.' : ' Queda oculta hasta ese día.') : ' La ves en la lista desde ya.';
+    if (g.due && g.due < Date.now()) s += rep ? ' Ojo: la primera (' + dayTxt(st.day) + ' a las ' + st.time + ') ya pasó, va a quedar como vencida.' : ' Ojo: esa fecha y hora ya pasaron, va a quedar como vencida.';
+    return s;
+  }
+  function sync() {
+    const dayKey = !st.day ? '' : st.other || (st.day !== today() && st.day !== plusDays(1)) ? 'o' : st.day === today() ? 't' : 'm';
+    const press = (btns, v) => btns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
+    press(dayBtns, dayKey); press(repBtns, st.repeat); press(untilBtns, st.untilOn ? '1' : '');
+    press(remBtns, st.remind); press(laterBtns, st.later ? '1' : '');
+    dateIn.hidden = dayKey !== 'o'; dateIn.value = st.day; dateIn.min = '';
+    timeIn.value = st.time;
+    untilIn.hidden = !st.untilOn; untilIn.value = st.until; untilIn.min = st.day || today();
+    rTime.hidden = !st.day; rRem.hidden = !st.day;
+    rUntil.hidden = !st.repeat;
+    rLater.hidden = !(st.day && st.day > today());
+    const g = get();
+    sum.textContent = summary(g);
+    err.textContent = g.error; err.hidden = !g.error;
+    if (onChange) onChange(g);
+  }
+  function set(it, preset) {
+    st = { day: '', time: '', repeat: '', untilOn: false, until: '', remind: '0', later: false, other: false, keepStart: null };
+    if (it) {
+      const far = farDue(it);
+      // Si la fecha era el "hasta" (notas viejas), la serie sigue desde hoy
+      if (it.due) { const d = new Date(it.due); st.time = hm(d); st.day = far ? (effCreated(it) < today() ? today() : effCreated(it)) : ymd(d); }
+      st.repeat = it.repeat || '';
+      const u = untilOf(it); st.untilOn = !!u; st.until = u || '';
+      st.remind = it.due ? String(it.remind ?? '') : '0';
+      st.later = !!(it.due && it.start && it.start >= ymd(new Date(it.due)));
+      if (!it.due && it.start) st.keepStart = it.start;
+    } else if (preset === 'today') { st.day = today(); st.time = defTime(st.day); }
+    sync();
+  }
+  set(null);
+  return { get, set, active: () => !!(st.day || st.repeat) };
+}
+const notaSched = Sched($('notaSched'));
+function closeSched() { $('dueRow').classList.remove('open'); $('dueToggle').setAttribute('aria-pressed', 'false'); notaSched.set(null); }
 $('dueToggle').addEventListener('click', () => {
   const open = !$('dueRow').classList.contains('open');
-  $('dueRow').classList.toggle('open', open);
-  $('dueToggle').setAttribute('aria-pressed', String(open));
-  if (open && !$('notaDue').value) {
-    const d = new Date(); d.setHours(d.getHours() + 2, 0, 0, 0);
-    $('notaDue').value = toLocalInput(d.getTime());
-  }
+  if (!open) { closeSched(); return; }
+  sfx('open');
+  notaSched.set(null, 'today');
+  $('dueRow').classList.add('open');
+  $('dueToggle').setAttribute('aria-pressed', 'true');
 });
 $('notaForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const text = $('notaText').value.trim();
   if (!text) return;
   const open = $('dueRow').classList.contains('open');
-  const due = open ? fromLocalInput($('notaDue').value) : null;
-  const repeat = open ? $('notaRepeat').value : '';
-  const until = repeat && $('notaUntil').value ? $('notaUntil').value : null;
-  addItem({ kind: 'nota', area: curArea(), text, due, remind: due ? $('notaRemind').value : '', repeat, until });
-  $('notaUntil').value = ''; $('notaUntilBox').hidden = true;
+  const g = open ? notaSched.get() : null;
+  if (g && g.error) { toast(g.error); return; }
+  addItem(g ? { kind: 'nota', area: curArea(), text, due: g.due, remind: g.remind, repeat: g.repeat, until: g.until, start: g.start, leadDays: g.leadDays, sv: 2 }
+    : { kind: 'nota', area: curArea(), text, due: null, remind: '', repeat: '', sv: 2 });
+  sfx('add'); holoSweep($('p-notas').querySelector('.panel'));
   $('notaText').value = '';
-  if (open) { $('dueRow').classList.remove('open'); $('dueToggle').setAttribute('aria-pressed', 'false'); $('notaDue').value = ''; $('notaRepeat').value = ''; }
+  if (open) closeSched();
   $('notaText').focus();
 });
 $('proyForm').addEventListener('submit', (e) => {
@@ -572,6 +854,7 @@ $('proyForm').addEventListener('submit', (e) => {
   const text = $('proyText').value.trim();
   if (!text) return;
   addItem({ kind: 'proyecto', area: curArea(), text, body: '', status: 'idea', comments: [] });
+  sfx('add'); holoSweep($('p-proy').querySelector('.panel'));
   $('proyText').value = '';
   const f = ls.get('kaishu2.filter', 'activos');
   if (f !== 'activos' && f !== 'idea') ls.set('kaishu2.filter', 'activos');
@@ -587,7 +870,8 @@ function calUrl(text, due) {
   return 'https://calendar.google.com/calendar/render?' + p.toString();
 }
 function updateCal() {
-  const due = fromLocalInput($('edDue').value);
+  const g = edSched.get();
+  const due = g.due;
   const it = items.get(edId);
   const isNota = it?.kind === 'nota';
   const b = $('edCal');
@@ -596,7 +880,7 @@ function updateCal() {
   const lk = normLink($('edLink').value);
   $('edLinkOpen').hidden = !okLink(lk);
   if (okLink(lk)) $('edLinkOpen').href = lk;
-  const r = $('edRemind').value;
+  const r = g.remind;
   let hint = '';
   if (due && r !== '') {
     if (backend.mode === 'local') hint = 'Las notificaciones push necesitan Firebase configurado. Mientras tanto, usá Agendar en Calendar.';
@@ -654,6 +938,7 @@ function addComment() {
 $('edCommentAdd').addEventListener('click', addComment);
 $('edComment').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addComment(); } });
 function openEditor(id) {
+  sfx('open');
   const it = items.get(id);
   if (!it) return;
   edId = id;
@@ -668,13 +953,8 @@ function openEditor(id) {
   $('edTitle').textContent = nota ? 'Editar nota' : 'Editar proyecto';
   if (nota) {
     $('edText').value = it.text;
-    $('edDue').value = it.due ? toLocalInput(it.due) : '';
-    fillRemind($('edRemind'), it.remind ?? '');
-    $('edRepeat').value = it.repeat || '';
-    $('edStart').value = it.start || '';
+    edSched.set(it);
     $('edNotaBody').value = it.body || '';
-    $('edUntil').value = untilOf(it) || '';
-    $('edUntilBox').hidden = !it.repeat;
   } else {
     $('edName').value = it.text;
     $('edBody').value = it.body || '';
@@ -684,12 +964,11 @@ function openEditor(id) {
   updateCal();
   ed.showModal();
 }
-['edDue', 'edRemind', 'edText', 'edLink'].forEach((k) => $(k).addEventListener('input', updateCal));
-fillRepeat($('edRepeat'), '');
-$('edRepeat').addEventListener('change', (e) => { $('edUntilBox').hidden = !e.target.value; });
+['edText', 'edLink'].forEach((k) => $(k).addEventListener('input', updateCal));
+const edSched = Sched($('edSched'), () => { if (edId) updateCal(); });
 $('edCal').addEventListener('click', () => {
   const it = items.get(edId);
-  const due = fromLocalInput($('edDue').value);
+  const due = edSched.get().due;
   if (!it || !due) return;
   const text = $('edText').value.trim() || it.text;
   if (it.calEventId && okLink(it.calLink)) { window.open(it.calLink, '_blank', 'noopener'); return; }
@@ -704,8 +983,9 @@ $('edSave').addEventListener('click', () => {
   if (it.kind === 'nota') {
     const text = $('edText').value.trim();
     if (!text) return toast('La nota no puede quedar vacía');
-    const due = fromLocalInput($('edDue').value);
-    saveItem(edId, { text, body: $('edNotaBody').value.trim(), due, remind: due ? $('edRemind').value : '', area: edArea, repeat: $('edRepeat').value, start: $('edStart').value || null, until: ($('edRepeat').value && $('edUntil').value) || null, link: normLink($('edLink').value) });
+    const g = edSched.get();
+    if (g.error) return toast(g.error);
+    saveItem(edId, { text, body: $('edNotaBody').value.trim(), due: g.due, remind: g.remind, area: edArea, repeat: g.repeat, start: g.start, until: g.until, leadDays: g.leadDays, sv: 2, link: normLink($('edLink').value) });
   } else {
     const text = $('edName').value.trim();
     if (!text) return toast('El proyecto necesita un nombre');
@@ -1012,7 +1292,7 @@ async function useImage(file) {
   finally { URL.revokeObjectURL(url); }
 }
 const stg = $('settings');
-$('openSettings').addEventListener('click', () => { applyBg(); drawPushState(); drawCalState(); drawReadouts(); $('nameInput').value = meta.name || ls.get('kaishu2.name', ''); stg.showModal(); });
+$('openSettings').addEventListener('click', () => { sfx('open'); drawFx(); applyBg(); drawPushState(); drawCalState(); drawReadouts(); $('nameInput').value = meta.name || ls.get('kaishu2.name', ''); stg.showModal(); });
 $('closeSettings').addEventListener('click', () => stg.close());
 stg.addEventListener('click', (e) => { if (e.target === stg) stg.close(); });
 $('pickBtn').addEventListener('click', () => $('file').click());
@@ -1044,6 +1324,7 @@ let tt;
 function toast(msg) {
   const t = $('toast');
   t.textContent = msg;
+  if (ls.get('kaishu2.console', '1') === '1') { hudLog(msg); return; }
   t.classList.add('show');
   clearTimeout(tt);
   tt = setTimeout(() => t.classList.remove('show'), 2600);
@@ -1071,6 +1352,8 @@ function applyMode(animate) {
   $('h-mail').textContent = mkc ? 'Agenda laboral' : 'Correo';
   $('proyText').placeholder = mkc ? 'Anotar un proyecto laboral…' : 'Anotar una idea de proyecto…';
   if (animate) {
+    typedGreeting = false; typing = ''; fittedFor = '';
+    sfx(mkc ? 'up' : 'down');
     core.classList.remove('kick'); void core.offsetWidth; core.classList.add('kick');
     blink(1);
     if (!calm()) {
@@ -1172,6 +1455,7 @@ function zapFrame(g) {
 function shortCircuit() {
   if (calm() || eye.busy) return;
   eye.busy = true;
+  if (navigator.userActivation && navigator.userActivation.isActive) sfx('zap');
   const g = $('zap');
   eye.el.classList.remove('shorting'); void eye.el.offsetWidth; eye.el.classList.add('shorting');
   let n = 0;
@@ -1381,6 +1665,22 @@ async function loadUsd(force) {
   }
   drawReadouts();
 }
+async function loadMkt(force) {
+  const c = ls.json('kaishu2.mkt', null);
+  if (!force && c && Date.now() - c.at < 15 * 60000) { drawReadouts(); return; }
+  const j = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+  const [rp, btc] = await Promise.allSettled([
+    j('https://api.argentinadatos.com/v1/finanzas/indices/riesgo-pais/ultimo'),
+    j('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd&include_24hr_change=true')
+      .then((d) => ({ p: Number(d.bitcoin.usd), ch: Number(d.bitcoin.usd_24h_change) }))
+      .catch(() => j('https://api.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT').then((d) => ({ p: Number(d.lastPrice), ch: Number(d.priceChangePercent) })))
+  ]);
+  const next = { at: Date.now(), rp: c && c.rp, rpDate: c && c.rpDate, btc: c && c.btc, btcCh: c && c.btcCh };
+  if (rp.status === 'fulfilled' && rp.value && rp.value.valor) { next.rp = Number(rp.value.valor); next.rpDate = rp.value.fecha || ''; }
+  if (btc.status === 'fulfilled' && btc.value.p) { next.btc = btc.value.p; next.btcCh = isFinite(btc.value.ch) ? btc.value.ch : null; }
+  ls.set('kaishu2.mkt', JSON.stringify(next));
+  drawReadouts();
+}
 function drawReadouts() {
   const show = ls.get('kaishu2.ro', '1') === '1';
   const wx = ls.json('kaishu2.wx', null), usd = ls.json('kaishu2.usd', null);
@@ -1399,14 +1699,28 @@ function drawReadouts() {
       d.append(ic, el('b', null, Math.round(wx.t) + '°'), el('span', null, info.t + (wx.rain >= 40 ? ' · lluvia ' + wx.rain + '%' : '')));
       box.append(d);
     }
+    const mk = ls.json('kaishu2.mkt', null);
     if (usd && usd.blue) {
       const d = el('div', 'ro ro-usd');
       d.append(el('span', 'ro-k', 'USD'), el('b', null, '$' + money.format(usd.blue)), el('span', null, 'blue'));
       if (usd.oficial) { const of = el('span', 'ro-of'); of.append(el('span', 'ro-sep', '·'), el('b', null, '$' + money.format(usd.oficial)), el('span', null, 'oficial')); d.append(of); }
       box.append(d);
     }
+    if (mk && (mk.rp || mk.btc)) {
+      const d = el('div', 'ro ro-mkt');
+      if (mk.rp) { d.append(el('span', 'ro-k', 'RIESGO'), el('b', null, money.format(mk.rp))); d.title = 'Riesgo país' + (mk.rpDate ? ' al ' + mk.rpDate.split('-').reverse().join('/') : ''); }
+      if (mk.btc) {
+        const w = el('span', 'ro-of');
+        if (mk.rp) w.append(el('span', 'ro-sep', '·'));
+        const up = (mk.btcCh || 0) >= 0;
+        w.append(el('span', 'ro-k', 'BTC'), el('b', null, 'US$' + money.format(mk.btc)));
+        if (mk.btcCh != null) w.append(el('span', 'ro-ch ' + (up ? 'up' : 'dn'), (up ? '▲' : '▼') + Math.abs(mk.btcCh).toFixed(1).replace('.', ',') + '%'));
+        d.append(w);
+      }
+      box.append(d);
+    }
   });
-  $('wxState').textContent = 'Clima de ' + geo.name + (wx ? ' (actualizado ' + ago(wx.at) + ')' : '') + '. Dólar blue y oficial (venta).';
+  $('wxState').textContent = 'Clima de ' + geo.name + (wx ? ' (actualizado ' + ago(wx.at) + ')' : '') + '. Dólar blue y oficial (venta). En la compu también riesgo país y bitcoin.';
   $('roToggle').textContent = show ? 'Ocultar' : 'Mostrar';
 }
 $('roToggle').addEventListener('click', () => { ls.set('kaishu2.ro', ls.get('kaishu2.ro', '1') === '1' ? '0' : '1'); drawReadouts(); });
@@ -1670,8 +1984,8 @@ async function boot() {
   });
   loadGis();
   drawReadouts();
-  loadWx(false); loadUsd(false);
-  setInterval(() => { if (!document.hidden) { loadWx(false); loadUsd(false); refreshCal(false); } }, 15 * 60000);
+  loadWx(false); loadUsd(false); loadMkt(false);
+  setInterval(() => { if (!document.hidden) { loadWx(false); loadUsd(false); loadMkt(false); refreshCal(false); } }, 15 * 60000);
   setInterval(render, 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
 }

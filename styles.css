@@ -203,10 +203,8 @@ input[type=datetime-local].field{color-scheme:dark}
 .go{width:48px;height:48px;flex:none;border:0;background:var(--cy);color:var(--void);display:flex;align-items:center;justify-content:center;clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px);box-shadow:0 0 18px rgba(var(--glow),.35)}
 .go.ghost{background:transparent;color:var(--cy);border:1px solid var(--line-2);box-shadow:none}
 .go.ghost[aria-pressed="true"]{border-color:var(--cy);background:var(--cy-dim)}
-.due-row{display:none;gap:8px;flex-wrap:wrap}
-.due-row #notaDue{flex:1 1 100%}
-.due-row select{flex:1 1 40%;min-width:0}
-.due-row.open{display:flex}
+.due-row{display:none}
+.due-row.open{display:block;padding-top:12px;max-height:min(56vh,460px);overflow:auto;overscroll-behavior:contain}
 
 /* Hojas (editar, ajustes, confirmar) */
 dialog{border:0;padding:0;background:transparent;color:var(--ice);max-width:none;width:100%;margin:auto 0 0;inset:auto 0 0 0;max-height:92dvh}
@@ -512,3 +510,67 @@ input[type=date].field{color-scheme:dark}
 .row-body{flex:1 1 100%;margin:0 0 6px 42px;padding:8px 12px;border-left:2px solid rgba(var(--glow),.45);background:rgba(var(--glow),.05);color:var(--ice);font-size:14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
 .row.is-done .row-body{color:var(--muted)}
 @media (prefers-reduced-motion: reduce){.row-more svg{transition:none}}
+
+/* ===== Fecha, repetición y aviso guiados ===== */
+.sched{display:flex;flex-direction:column;gap:12px}
+.sc-row{display:flex;flex-direction:column;gap:6px}
+.sc-row[hidden]{display:none}
+.sc-lbl{font-size:13px;color:var(--muted)}
+.sc-opts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.sc-opts .filter{height:36px}
+.sc-in{height:36px;padding:0 10px;font-size:15px;width:auto;min-width:0}
+.sc-in[hidden]{display:none}
+input[type=date].field,input[type=time].field{color-scheme:dark}
+.sc-sum{margin:0;padding:9px 12px;border-left:2px solid var(--cy);background:var(--cy-dim);font-size:14px;line-height:1.45;color:var(--ice)}
+.sheet .sc-sum{color:var(--ice)}
+.sc-err{margin:0;font-size:14px;color:var(--red)}
+.sc-err[hidden]{display:none}
+#dueToggle[aria-pressed="true"]{border-color:var(--cy);color:var(--cy);background:var(--cy-dim);box-shadow:0 0 12px rgba(var(--glow),.35)}
+
+/* ===== HUD vivo ===== */
+@property --s{syntax:'<length>';inherits:true;initial-value:14px}
+.panel::before{transition:--s .28s cubic-bezier(.2,.8,.2,1)}
+@media (hover:hover){.panel:hover::before{--s:26px}}
+.holo{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:3}
+.holo::before{content:"";position:absolute;left:0;right:0;top:-150px;height:150px;
+  background:linear-gradient(180deg,transparent,rgba(var(--glow),.05) 50%,rgba(var(--glow),.16) 96%,transparent);
+  border-bottom:1px solid rgba(var(--glow),.6);box-shadow:0 2px 14px rgba(var(--glow),.45);
+  animation:holo 1.9s cubic-bezier(.45,.05,.55,.95) forwards}
+.holo::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(180deg,rgba(var(--glow),.05) 0 1px,transparent 1px 4px);opacity:0;animation:holoLines 1.9s ease forwards}
+@keyframes holo{0%{top:-150px;opacity:0}8%{opacity:1}92%{opacity:1}100%{top:100%;opacity:0}}
+@keyframes holoLines{0%,100%{opacity:0}40%{opacity:.8}}
+.bg{will-change:transform}
+@media (prefers-reduced-motion: reduce){.holo{display:none}.panel::before{transition:none}}
+
+/* ===== Consola HUD ===== */
+.hudlog{position:fixed;z-index:20;left:50%;transform:translateX(-50%);bottom:calc(var(--tabbar) + var(--safe-b) + 84px);width:min(440px,calc(100% - 32px));display:flex;flex-direction:column;gap:4px;pointer-events:none}
+.hl-line{display:flex;align-items:baseline;gap:8px;padding:7px 12px;border-left:2px solid var(--cy);
+  background:linear-gradient(90deg,rgba(var(--void-rgb),.92),rgba(var(--void-rgb),.78));box-shadow:0 0 18px rgba(var(--glow),.18),inset 0 0 0 1px rgba(var(--glow),.18);
+  font-family:var(--display);font-size:14px;letter-spacing:.02em;color:var(--ice);animation:hlIn .2s ease-out both;transition:opacity .4s,transform .4s}
+.hl-line:not(:last-child){opacity:.5}
+.hl-line.out{opacity:0;transform:translateX(-10px)}
+.hl-pr{color:var(--cy);font-weight:700}
+.hl-ts{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.hl-tx{overflow-wrap:anywhere}
+.hl-tx.typing::after{content:"";display:inline-block;width:.45em;height:.95em;margin-left:2px;background:var(--cy);vertical-align:-2px;animation:blink .5s steps(1) infinite}
+@keyframes hlIn{from{opacity:0;transform:translateX(-8px)}}
+@media (min-width:1000px){
+  .status{position:relative}
+  .hudlog{position:absolute;left:auto;right:250px;bottom:0;transform:none;width:min(440px,calc(100% - 560px))}
+}
+
+/* ===== Dólar en verde, riesgo país y bitcoin ===== */
+.ro-usd b{color:#3DFF9A;text-shadow:0 0 10px rgba(61,255,154,.45)}
+.ro-mkt{display:none}
+.ro-ch{font-family:var(--display);font-weight:700;font-size:13px}
+.ro-ch.up{color:#3DFF9A}
+.ro-ch.dn{color:#FF5D73}
+@media (min-width:1000px){.ro-desk .ro-mkt{display:inline-flex}.ro-desk .ro-mkt b{font-size:17px}}
+
+.sc-in{max-width:200px}
+@media (min-width:1000px){
+  .sc-row{flex-direction:row;align-items:flex-start;gap:12px}
+  .sc-lbl{flex:0 0 112px;padding-top:9px;line-height:1.25}
+  .sc-opts{flex:1;min-width:0}
+  .hl-line:not(:last-child){display:none}
+}

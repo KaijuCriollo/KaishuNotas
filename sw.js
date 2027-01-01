@@ -16,7 +16,7 @@ if (CFG.firebase && CFG.firebase.apiKey && CFG.vapidKey) {
   }
 }
 
-const CACHE = 'kaishu2-v6';
+const CACHE = 'kaishu2-v7';
 const ASSETS = ['./', './index.html', './styles.css', './app.js', './firebase-config.js', './manifest.json', './icons/icon-192.png', './icons/icon-512.png', './bg/hud.webp'];
 
 self.addEventListener('install', (e) => {

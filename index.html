@@ -110,6 +110,7 @@
       <div class="stats" id="stats"></div>
       <div class="readouts ro-mob" aria-label="Clima y dólar"></div>
       <div class="sync" id="sync">Conectando…</div>
+      <div class="hudlog" id="hudlog" aria-hidden="true"></div>
     </div>
   </header>
 
@@ -124,22 +125,14 @@
             <label for="notaText" class="sr">Nueva nota</label>
             <input class="field" id="notaText" placeholder="Anotar un pendiente…" maxlength="240" enterkeyhint="done">
             <button class="go ghost mic" type="button" data-mic="notaText" aria-label="Dictar la nota" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"></path></svg></button>
-            <button class="go ghost" type="button" id="dueToggle" aria-pressed="false" aria-label="Ponerle fecha límite">
+            <button class="go ghost" type="button" id="dueToggle" aria-pressed="false" aria-label="Fecha, repetición y aviso" title="Fecha, repetición y aviso">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2.5 2.5M9 2h6"></path></svg>
             </button>
             <button class="go" type="submit" aria-label="Agregar nota">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
             </button>
           </div>
-          <div class="due-row" id="dueRow">
-            <label class="sr" for="notaDue">Fecha límite</label>
-            <input class="field" type="datetime-local" id="notaDue">
-            <label class="sr" for="notaRemind">Aviso</label>
-            <select class="field" id="notaRemind"></select>
-            <label class="sr" for="notaRepeat">Repetir</label>
-            <select class="field" id="notaRepeat"></select>
-            <label class="until-lbl" id="notaUntilBox" hidden>Repetir hasta <input class="field" type="date" id="notaUntil"></label>
-          </div>
+          <div class="due-row" id="dueRow"><div class="sched" id="notaSched"></div></div>
         </form>
       </div>
     </section>
@@ -221,18 +214,7 @@
       <input class="field" id="edText" maxlength="240" style="width:100%">
       <label class="lbl" for="edNotaBody" style="margin-top:12px">Detalle (se ve plegado debajo del título)</label>
       <textarea class="field" id="edNotaBody" rows="4" style="width:100%" placeholder="Pasos, datos, a quién avisar…"></textarea>
-      <div class="two" style="margin-top:12px">
-        <div><label class="lbl" for="edDue">Fecha límite</label><input class="field" type="datetime-local" id="edDue" style="width:100%"></div>
-        <div><label class="lbl" for="edRemind">Aviso</label><select class="field" id="edRemind" style="width:100%"></select></div>
-      </div>
-      <div class="two" style="margin-top:12px">
-        <div><label class="lbl" for="edRepeat">Repetir</label><select class="field" id="edRepeat" style="width:100%"></select></div>
-        <div><label class="lbl" for="edStart">Aparece desde</label><input class="field" type="date" id="edStart" style="width:100%"></div>
-      </div>
-      <div class="two" id="edUntilBox" style="margin-top:12px" hidden>
-        <div><label class="lbl" for="edUntil">Repetir hasta</label><input class="field" type="date" id="edUntil" style="width:100%"></div>
-        <div></div>
-      </div>
+      <div class="sched" id="edSched" style="margin-top:14px"></div>
       <p id="edPushHint" style="margin-top:8px;font-size:13px"></p>
     </div>
     <div id="edProy">
@@ -342,6 +324,15 @@
       <div class="btns">
         <button class="btn" type="button" id="geoBtn">Usar mi ubicación</button>
         <button class="btn" type="button" id="roToggle">Ocultar</button>
+      </div>
+    </div>
+    <hr class="sep">
+    <div>
+      <span class="lbl">Efectos</span>
+      <p id="fxState" style="margin-bottom:8px"></p>
+      <div class="btns">
+        <button class="btn" type="button" id="sfxToggle">Sonidos</button>
+        <button class="btn" type="button" id="conToggle">Avisos</button>
       </div>
     </div>
     <hr class="sep">
